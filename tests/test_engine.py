@@ -15,7 +15,7 @@ CASES = tomllib.loads((Path(__file__).parent / "cases.toml").read_text())["case"
 def synth_conn():
     conn = db.connect(":memory:")
     synth.write(conn)
-    labeler.label_all(conn, labeler.FakeLabeler())
+    labeler.label_all(conn, labeler.FakeLabeler(), synth=True)
     return conn
 
 

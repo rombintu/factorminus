@@ -9,7 +9,7 @@ def synth_db(labels=True):
     conn = db.connect(":memory:")
     synth.write(conn)
     if labels:
-        labeler.label_all(conn, labeler.FakeLabeler())
+        labeler.label_all(conn, labeler.FakeLabeler(), synth=True)
     return conn
 
 

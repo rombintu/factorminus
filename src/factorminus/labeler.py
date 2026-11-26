@@ -87,29 +87,29 @@ def laya_installed() -> bool:
     return importlib.util.find_spec("laya") is not None
 
 
-def label_all(conn, labeler) -> dict:
-    """Разметить профили (правило 5) и пары «фонд × фонд»; только изменившиеся тексты."""
+def label_all(conn, labeler, synth: bool) -> dict:
+    """Разметить профили (правило 5) и пары «фонд × фонд» одного набора: синтетики или реальных
+    бумаг. Размечаются только изменившиеся тексты."""
     stored = {
         (k, key): h for k, key, h in conn.execute("SELECT kind, key, text_hash FROM laya_labels")
     }
     counts = {"factor": 0, "duplicate": 0}
-    for synth in (True, False):
-        u = profiles.load(conn, synth)
-        jobs = [("factor", i, [profiles.text(u.info[i])]) for i in profiles.label_targets(u)]
-        funds = sorted(i for i, r in u.info.items() if r["kind"] == "etf")
-        for a, b in itertools.combinations(funds, 2):
-            jobs.append(("duplicate", f"{a}|{b}", [profiles.text(u.info[x]) for x in (a, b)]))
-        for kind, key, texts in jobs:
-            digest = hashlib.sha256("\0".join(texts).encode()).hexdigest()[:16]
-            if stored.get((kind, key)) == digest:
-                continue
-            result = ask(labeler, kind, texts)
-            conn.execute(
-                "INSERT OR REPLACE INTO laya_labels VALUES (?, ?, ?, ?, ?, ?)",
-                (kind, key, digest, json.dumps(result, ensure_ascii=False), labeler.model,
-                 datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")),
-            )  # fmt: skip
-            counts[kind] += 1
+    u = profiles.load(conn, synth)
+    jobs = [("factor", i, [profiles.text(u.info[i])]) for i in profiles.label_targets(u)]
+    funds = sorted(i for i, r in u.info.items() if r["kind"] == "etf")
+    for a, b in itertools.combinations(funds, 2):
+        jobs.append(("duplicate", f"{a}|{b}", [profiles.text(u.info[x]) for x in (a, b)]))
+    for kind, key, texts in jobs:
+        digest = hashlib.sha256("\0".join(texts).encode()).hexdigest()[:16]
+        if stored.get((kind, key)) == digest:
+            continue
+        result = ask(labeler, kind, texts)
+        conn.execute(
+            "INSERT OR REPLACE INTO laya_labels VALUES (?, ?, ?, ?, ?, ?)",
+            (kind, key, digest, json.dumps(result, ensure_ascii=False), labeler.model,
+             datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")),
+        )  # fmt: skip
+        counts[kind] += 1
     conn.commit()
     return counts
 

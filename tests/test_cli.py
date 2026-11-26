@@ -1,3 +1,4 @@
+import json
 import re
 import sqlite3
 import subprocess
@@ -19,11 +20,48 @@ def no_network(monkeypatch):
     monkeypatch.setattr(httpx.Client, "send", refuse)
 
 
-def test_demo_works_without_token_and_network(tmp_path, capsys, no_network):
+def test_demo_prints_plaques_without_token_and_network(tmp_path, capsys, no_network):
     assert cli.main(["demo"]) == 0
     assert (tmp_path / "data" / "fm.sqlite").exists()
     out = capsys.readouterr().out
-    assert "candles" in out and "synth" in out and "SYN_MARKET" in out
+    first = out.split("==")[1]
+    assert "duplicate" in first and "повторяет тот же индекс" in first
+
+
+def test_verdict_json_and_text(tmp_path, capsys, no_network):
+    assert cli.main(["synth"]) == 0
+    folio = tmp_path / "p.json"
+    positions = [{"instrument_id": "SYN_IDXA", "value_rub": 900000}]
+    folio.write_text(json.dumps({"positions": positions, "cash_rub": 100000}))
+    args = ["verdict", "--portfolio", str(folio), "--buy", "SYN_IDXB", "--amount", "50000"]
+    capsys.readouterr()
+    assert cli.main([*args, "--format", "json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["verdict"] == "duplicate" and data["trace"]["rules_fired"][0] == "same_index"
+    assert cli.main(args) == 0
+    assert "Факторы:" in capsys.readouterr().out
+
+
+def test_eval_control_set(capsys, no_network):
+    assert cli.main(["eval", "--set", "control", "--cases", str(ROOT / "tests/cases.toml")]) == 0
+    out = capsys.readouterr().out
+    assert "10 из 10" in out and "p95" in out
+
+
+def test_label_without_laya_is_one_line(monkeypatch, capsys, no_network):
+    monkeypatch.setattr(cli.labeler, "laya_installed", lambda: False)
+    assert cli.main(["label"]) == 1
+    assert capsys.readouterr().out.strip() == "установите: uv sync --extra ml"
+
+
+def test_explain_and_audit_on_synth(capsys, no_network):
+    assert cli.main(["synth"]) == 0
+    assert cli.main(["explain", "SYN_IDXA"]) == 0
+    out = capsys.readouterr().out
+    assert "composition" in out and "SYN_SBER" in out and "SYN_IDXB" in out
+    assert cli.main(["audit", "--synth"]) == 0
+    out = capsys.readouterr().out
+    assert "SYN_NEWT" in out and "SYNIDX" in out
 
 
 def test_missing_token_is_friendly_error(capsys, no_network):

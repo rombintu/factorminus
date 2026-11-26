@@ -22,14 +22,18 @@ def test_fake_factor_profile():
 def test_label_all_relabels_only_changed_texts():
     conn = db.connect(":memory:")
     synth.write(conn)
-    first = labeler.label_all(conn, FAKE)
+    conn.execute(
+        "INSERT INTO instruments (id, kind, role, source) VALUES ('AKME_TQBR', 'etf', 'active_fund', 'mcp')"
+    )
+    first = labeler.label_all(conn, FAKE, synth=True)
     assert first["factor"] >= 2 and first["duplicate"] >= 10
-    assert labeler.label_all(conn, FAKE) == {"factor": 0, "duplicate": 0}
+    assert labeler.label_all(conn, FAKE, synth=True) == {"factor": 0, "duplicate": 0}
     conn.execute("UPDATE brands SET description = 'Фонд золота' WHERE uid = 'SYN_BRAND_DIVF'")
-    again = labeler.label_all(conn, FAKE)
+    again = labeler.label_all(conn, FAKE, synth=True)
     assert again["factor"] == 1 and again["duplicate"] >= 1
     stored = db.labels(conn)
     assert stored[("factor", "SYN_DIVF")]["profile"] == {"gold": 1.0}
+    assert ("factor", "AKME_TQBR") not in stored  # фейковые метки не попадают на реальные бумаги
 
 
 def test_laya_missing_is_reported(monkeypatch):

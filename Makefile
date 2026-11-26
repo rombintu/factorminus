@@ -10,9 +10,10 @@ test:
 demo:
 	uv run fm demo
 
+# Вывод проверяется: первая плашка первого демо-портфеля — duplicate.
 docker:
 	docker build -t factorminus .
-	docker run --rm factorminus fm demo
+	docker run --rm factorminus fm demo | tee /dev/stderr | awk '/^== /{n++} n==1' | grep -q '→ duplicate'
 
 # Настоящие T-Bank и ISS: нужен токен и data/fm.sqlite. В CI не запускается.
 live:
