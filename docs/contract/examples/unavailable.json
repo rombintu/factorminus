@@ -1,8 +1,8 @@
 {
-  "contract_version": "1.0",
+  "contract_version": "1.1",
   "verdict": "unavailable",
   "severity": "none",
-  "headline": "Данные для анализа сейчас недоступны",
+  "headline": "Данные по бумаге сейчас недоступны",
   "facts": [],
   "overlaps": [],
   "factors_before": {},
@@ -10,15 +10,14 @@
   "issuers_before": {},
   "issuers_after": {},
   "correlation_to_portfolio": null,
-  "flags": [
-    "portfolio_not_considered"
-  ],
+  "diversification": null,
+  "flags": [],
   "data_as_of": {
     "candles": null,
     "index_weights": null
   },
   "trace": {
-    "echelon": "none",
+    "echelon": "rules",
     "rules_fired": [],
     "laya_used": false,
     "latency_ms": 3

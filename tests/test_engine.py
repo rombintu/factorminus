@@ -1,0 +1,115 @@
+import json
+import tomllib
+from pathlib import Path
+
+import pytest
+from conftest import FakeServer, client
+
+from factorminus import db, labeler, synth, wording
+from factorminus.engine import Engine, run_case
+from factorminus.contract import VerdictRequest
+
+CASES = tomllib.loads((Path(__file__).parent / "cases.toml").read_text())["case"]
+
+
+def synth_conn():
+    conn = db.connect(":memory:")
+    synth.write(conn)
+    labeler.label_all(conn, labeler.FakeLabeler())
+    return conn
+
+
+@pytest.fixture(scope="module")
+def engine():
+    return Engine(synth_conn(), mcp=synth.OfflineMcp())
+
+
+def ask(engine, portfolio, buy, cash=0, amount=50_000, operation="buy"):
+    positions = [{"instrument_id": i, "value_rub": v} for i, v in portfolio.items()]
+    return engine.verdict(VerdictRequest.model_validate({
+        "portfolio": {"positions": positions, "cash_rub": cash},
+        "operation": operation, "instrument_id": buy, "amount_rub": amount}))  # fmt: skip
+
+
+def test_cases_two_runs(engine):
+    for _ in range(2):
+        missed = {"control": [], "labeled": []}
+        for case in CASES:
+            resp, problems = run_case(engine, case)
+            assert wording.check(resp) == [], case["id"]
+            assert resp.trace.latency_ms < 1000, case["id"]
+            if problems:
+                missed[case["set"]].append(f"{case['id']}: {problems}")
+        assert missed["control"] == []
+        assert len(missed["labeled"]) <= 1, missed["labeled"]
+
+
+def test_empty_portfolio_and_sell_are_no_data(engine):
+    assert ask(engine, {}, "SYN_SBER").verdict == "no_data"
+    sell = ask(engine, {"SYN_SBER": 100_000}, "SYN_SBER", operation="sell")
+    assert sell.verdict == "no_data" and "продажи" in sell.headline
+
+
+def test_index_cannot_be_bought(engine):
+    with pytest.raises(ValueError, match="индекс"):
+        ask(engine, {"SYN_SBER": 100_000}, "SYN_MARKET")
+
+
+def test_government_debt_is_not_concentration(engine):
+    resp = ask(engine, {"SYN_OFZ2": 500_000}, "SYN_OFZ8", cash=100_000)
+    assert resp.verdict != "increases_concentration" and resp.issuers_after == {}
+
+
+def test_sber_vtb_verdict(engine):
+    """Контрпример эксперта: в обычные дни связь слабая, в шоки — сильная."""
+    resp = ask(engine, {"SYN_SBER": 300_000, "SYN_GOLD": 300_000}, "SYN_VTB", cash=400_000)
+    assert resp.verdict != "duplicate" and "shock_cofall" in resp.trace.rules_fired
+    assert any(o.kind == "shock_cofall" for o in resp.overlaps)
+
+
+def test_sber_oil_fall_together_but_no_r9(engine):
+    resp = ask(engine, {"SYN_SBER": 300_000, "SYN_GOLD": 300_000}, "SYN_OIL1", cash=400_000)
+    assert "shock_cofall" not in resp.trace.rules_fired
+
+
+def test_dividend_fund_is_close_but_not_duplicate(engine):
+    resp = ask(engine, {"SYN_IDXA": 900_000}, "SYN_DIVF", cash=100_000)
+    assert resp.verdict != "duplicate"
+    kinds = [o.kind for o in resp.overlaps if o.instrument_id == "SYN_IDXA"]
+    assert "close_fund" in kinds and "hidden_duplicate" not in kinds
+
+
+def test_unsure_duplicate_score_is_neutral_with_low_confidence():
+    conn = synth_conn()
+    conn.execute("UPDATE laya_labels SET result_json = ? WHERE key = 'SYN_CAPF|SYN_IDXA'",
+                 (json.dumps({"score": 0.5}),))  # fmt: skip
+    resp = ask(Engine(conn), {"SYN_IDXA": 800_000}, "SYN_CAPF", cash=200_000)
+    assert resp.verdict != "duplicate" and "low_confidence" in resp.flags
+
+
+def test_missing_paper_without_mcp_is_unavailable():
+    resp = ask(Engine(synth_conn(), mcp=None), {"SYN_SBER": 100_000}, "SYN_GHOST", cash=100_000)
+    assert (resp.verdict, resp.severity) == ("unavailable", "none")
+
+
+def test_missing_paper_through_mcp_protocol():
+    """Настоящий клиент MCP поверх FakeServer: путь preliminary без сети."""
+    card = {"instrument": {"ticker": "SYN_GHOST", "name": "Призрак", "assetUid": "a1"}}
+    server = FakeServer({
+        "invest_get_share": lambda a: card,
+        "invest_get_asset": lambda a: {"asset": {"name": "Призрак", "brand": {"uid": "b1"}}},
+        "invest_get_brand": lambda a: {"uid": "b1", "company": "ПАО Призрак", "sector": "energy",
+                                       "description": "Нефтяная компания"},
+    })  # fmt: skip
+    resp = ask(Engine(synth_conn(), mcp=client(server)), {"SYN_SBER": 100_000}, "SYN_GHOST",
+               cash=100_000)  # fmt: skip
+    assert {"preliminary", "description_based"} <= set(resp.flags)
+    assert resp.factors_after["oil_gas"] == pytest.approx(25)
+
+
+def test_contract_fields(engine):
+    resp = ask(engine, {"SYN_IDXA": 900_000}, "SYN_IDXB", cash=100_000)
+    assert resp.contract_version == "1.1" and resp.trace.rules_fired[0] == "same_index"
+    assert set(resp.diversification) == {"before", "after"}
+    assert resp.data_as_of["index_weights"] == synth.DATES[-1]
+    assert resp.trace.latency_ms < 100

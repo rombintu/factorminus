@@ -56,3 +56,15 @@ CREATE TABLE IF NOT EXISTS index_weights (
     weight REAL,                  -- проценты, сумма около 100
     PRIMARY KEY (index_id, date, ticker)
 );
+
+-- Кэш медленных ответов laya: профиль бумаги (kind=factor, key=id) и дубль пары фондов
+-- (kind=duplicate, key='A|B'). Повторная разметка только при смене text_hash.
+CREATE TABLE IF NOT EXISTS laya_labels (
+    kind TEXT NOT NULL,           -- factor | duplicate
+    key TEXT NOT NULL,
+    text_hash TEXT NOT NULL,
+    result_json TEXT NOT NULL,    -- {"profile", "confidence"} или {"score"}; null — модель не ответила
+    model TEXT,
+    created_at TEXT,
+    PRIMARY KEY (kind, key)
+);

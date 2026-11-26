@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from factorminus import wording
+from factorminus import facts, rules, wording
 from factorminus.contract import VerdictRequest, VerdictResponse
 
 EXAMPLES = sorted((Path(__file__).parents[1] / "docs/contract/examples").glob("*.json"))
@@ -23,6 +23,8 @@ def test_five_examples_valid_and_factual():
         resp = VerdictResponse.model_validate_json(path.read_text())
         assert resp.verdict.value == path.stem
         assert wording.check(resp) == [], path.name
+        assert set(resp.factors_after) <= set(rules.FACTORS), path.name
+        assert set(resp.trace.rules_fired) <= {r.__name__ for r in facts.RULES} | {"close_fund"}
 
 
 def test_request_ok_and_synthetic_ids_allowed():

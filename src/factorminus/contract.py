@@ -1,11 +1,11 @@
-"""Контракт вердикта v1.0: запрос POST /api/v1/verdict и ответ. Примеры: docs/contract/examples/."""
+"""Контракт вердикта v1.1: запрос POST /api/v1/verdict и ответ. Примеры: docs/contract/examples/."""
 
 from enum import StrEnum
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "1.0"
+CONTRACT_VERSION = "1.1"  # 1.1: добавлено поле diversification
 # TICKER_CLASSCODE (SBER_TQBR, RU000A101012_TQCB) или синтетика SYN_*
 InstrumentId = Annotated[str, Field(pattern=r"^[A-Z0-9][A-Z0-9.@-]*(_[A-Z0-9.@-]+)+$")]
 Percent = Annotated[float, Field(ge=0, le=100)]
@@ -79,8 +79,16 @@ class Trace(Strict):
     latency_ms: float = Field(ge=0)
 
 
+class Diversity(Strict):
+    """Эквивалент независимых частей портфеля, деньги не входят."""
+
+    factors: float | None = Field(None, ge=0)
+    issuers: float | None = Field(None, ge=0)
+    prices: float | None = Field(None, ge=0)  # None: нет бумаг с историей от 120 будней
+
+
 class VerdictResponse(Strict):
-    contract_version: Literal["1.0"] = CONTRACT_VERSION
+    contract_version: Literal["1.1"] = CONTRACT_VERSION
     verdict: Verdict
     severity: Severity
     headline: str
@@ -91,6 +99,7 @@ class VerdictResponse(Strict):
     issuers_before: dict[str, Percent] = {}
     issuers_after: dict[str, Percent] = {}
     correlation_to_portfolio: Correlation | None = None
+    diversification: dict[Literal["before", "after"], Diversity] | None = None
     flags: list[Flag] = []
     data_as_of: dict[str, str | None] = {}
     trace: Trace

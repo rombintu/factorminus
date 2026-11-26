@@ -7,6 +7,8 @@ from datetime import UTC, date, datetime, timedelta
 
 import numpy as np
 
+from .mcp import McpError
+
 SEED = 42
 DAYS = 1500
 END = date(2026, 11, 20)  # фиксированная дата: одинаковый seed даёт одинаковые данные
@@ -115,6 +117,26 @@ EXPECTED = {
     "group": {"parent": "SYN_HOLD", "members": ["SYN_HTEL", "SYN_HDEV", "SYN_HTELB"]},
     "missing_id": "SYN_GHOST",  # бумаги нет в базе: флаг preliminary на этапе 2
 }
+
+
+# Бумага, которой нет в базе: её карточку отдаёт OfflineMcp (путь preliminary без сети).
+GHOST = {"instrument": {"ticker": "SYN_GHOST", "name": "Синт Призрак", "assetUid": "SYN_ASSET_GHOST"},
+         "asset": {"name": "Синтетический актив «Синт Призрак»", "brand": {"uid": "SYN_BRAND_GHOST"}},
+         "brand": {"uid": "SYN_BRAND_GHOST", "name": "Синт Призрак", "company": "ПАО Синт Призрак",
+                   "sector": "it", "description": "Облачные сервисы, IPO в этом году."}}  # fmt: skip
+
+
+class OfflineMcp:
+    """Заменяет MCP для синтетики: знает только SYN_GHOST, на остальное — McpError."""
+
+    def call(self, tool: str, args: dict):
+        if args.get("instrumentId") == "SYN_GHOST" and tool == "invest_get_share":
+            return {"instrument": GHOST["instrument"]}
+        if tool == "invest_get_asset" and args.get("id") == "SYN_ASSET_GHOST":
+            return {"asset": GHOST["asset"]}
+        if tool == "invest_get_brand" and args.get("id") == "SYN_BRAND_GHOST":
+            return GHOST["brand"]
+        raise McpError(f"{tool}: not found")
 
 
 def simulate(seed: int = SEED) -> dict[str, np.ndarray]:

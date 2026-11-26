@@ -1,0 +1,4 @@
+group_id,group_name,type,issuer,is_parent,stake_pct,source,as_of,verified
+syn_hold,Синт Холдинг,ownership,ПАО Синт Холдинг,true,,synth.py EXPECTED["group"],2026-11-20,true
+syn_hold,Синт Холдинг,ownership,ПАО Синтсвязь,false,,synth.py EXPECTED["group"],2026-11-20,true
+syn_hold,Синт Холдинг,ownership,ПАО Синтстрой,false,,synth.py EXPECTED["group"],2026-11-20,true

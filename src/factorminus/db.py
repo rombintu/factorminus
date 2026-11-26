@@ -1,5 +1,6 @@
 """SQLite: одна база data/fm.sqlite, реальные и синтетические данные в одних таблицах."""
 
+import json
 import re
 import sqlite3
 from pathlib import Path
@@ -65,6 +66,12 @@ def index_members(conn: sqlite3.Connection, index_id: str) -> tuple[str | None, 
         (index_id, day),
     )
     return day, [tuple(r) for r in rows]
+
+
+def labels(conn: sqlite3.Connection) -> dict[tuple[str, str], dict]:
+    """Метки laya: {(kind, key): результат}."""
+    rows = conn.execute("SELECT kind, key, result_json FROM laya_labels")
+    return {(kind, key): json.loads(result) for kind, key, result in rows}
 
 
 def stats(conn: sqlite3.Connection) -> list[str]:
