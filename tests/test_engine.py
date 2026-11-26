@@ -113,3 +113,17 @@ def test_contract_fields(engine):
     assert set(resp.diversification) == {"before", "after"}
     assert resp.data_as_of["index_weights"] == synth.DATES[-1]
     assert resp.trace.latency_ms < 100
+
+
+def test_hidden_duplicate_does_not_depend_on_which_index_twin_is_held():
+    """Фонды одного индекса — одна связь: плохой ряд у одного из них не меняет вердикт."""
+    conn = synth_conn()
+    noisy = conn.execute(
+        "SELECT date, close FROM candles WHERE instrument_id = 'SYN_IDXB'"
+    ).fetchall()
+    conn.executemany("UPDATE candles SET close = ? WHERE instrument_id = 'SYN_IDXB' AND date = ?",
+                     [(c * (1.03 if k % 3 else 0.97), d) for k, (d, c) in enumerate(noisy)])  # fmt: skip
+    e = Engine(conn)
+    via_a = ask(e, {"SYN_IDXA": 800_000}, "SYN_CAPF", cash=200_000).verdict
+    via_b = ask(e, {"SYN_IDXB": 800_000}, "SYN_CAPF", cash=200_000).verdict
+    assert via_a == via_b == "duplicate"

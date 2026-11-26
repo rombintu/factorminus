@@ -69,10 +69,10 @@ def hidden_duplicate(c):
     for f in funds(c, c["before"]):
         if index_id and c["u"].info[f]["index_id"] == index_id:
             continue  # это R1
-        p = market.pair(c["m"], c["buy"], f)
+        twin, p = best_pair(c, f)
         if not p or p["corr"] is None or p["corr"] < R.DUP_CORR or p["te"] is None:
             continue
-        score, te = dup_score(c, f), p["te"]
+        score, te = dup_score(c, twin), p["te"]  # описание и ряд — от одного и того же фонда
         unsure = labeler.unsure(score)
         blocked = unsure or (score is not None and score < R.UNSURE[0])
         by_text = te <= R.DUP_TE_MAX and score is not None and score >= R.DUP_SCORE
@@ -84,6 +84,23 @@ def hidden_duplicate(c):
         out.append(Fact(kind, "duplicate" if dup else None, text, overlap(c, f, kind),
                         laya=dup and te > R.DUP_TE, flag="low_confidence" if unsure else None))  # fmt: skip
     return out
+
+
+def best_pair(c, f: str) -> tuple[str, dict | None]:
+    """Пара с фондом портфеля. Фонды на один индекс — одна связь: берётся лучший из них,
+    иначе вердикт зависел бы от времени закрытия и истории конкретного фонда."""
+    idx = c["u"].info[f]["index_id"] if c["u"].info[f]["role"] == "index_fund" else None
+    twins = [
+        g
+        for g, r in c["u"].info.items()
+        if idx and r["role"] == "index_fund" and r["index_id"] == idx
+    ]
+    pairs = [
+        (g, p)
+        for g in twins or [f]
+        if (p := market.pair(c["m"], c["buy"], g)) and p["corr"] is not None
+    ]
+    return max(pairs, key=lambda gp: gp[1]["corr"], default=(f, None))
 
 
 def same_instrument(c):
