@@ -74,6 +74,8 @@ WEIGHTS = {"OIL1": 14, "OIL2": 10, "OIL3": 8, "OIL4": 5, "OIL5": 3, "SBER": 15, 
            "VTB": 5, "MET": 10, "TECH": 12, "HOLD": 8, "HTEL": 8}  # fmt: skip
 MATURITY = {"OFZ2": "2028-11-20", "OFZ8": "2034-11-20", "HTELB": "2029-06-01"}
 SHORT_HISTORY = 40
+# Шум фондов к индексу: ошибка слежения в коридорах EXPECTED["twin_te"] и ["dividend_min_te"].
+NOISE = {"IDXB": 0.0031, "CAPF": 0.0034, "DIVF": 0.008}
 
 
 def trading_days() -> list[str]:
@@ -90,6 +92,9 @@ EXPECTED = {
     "market": "SYN_MARKET",
     "index_twins": ["SYN_IDXA", "SYN_IDXB"],
     "twin_min_corr": 0.95,
+    "twin_te": (0.10, 0.15),  # ошибка слежения дублей, как у реальных EQMX/TMOS (0,16–0,18)
+    "dividend_min_te": 0.30,  # дивидендный фонд не дубль индекса, как DIVD/TMOS (0,31),
+    "dividend_min_corr": 0.95,  # но близок к нему по корреляции, как DIVD/TMOS (0,95)
     "hidden_duplicate": "SYN_CAPF",  # тот же индекс, но без слова «индекс»
     "dividend_fund": "SYN_DIVF",
     "dividend_mix": {"oil": 35, "banks": 35, "market": 30},
@@ -120,16 +125,15 @@ def simulate(seed: int = SEED) -> dict[str, np.ndarray]:
     for start, n in SHOCKS:
         shock[start : start + n] = True
     f["market"] = np.where(shock, rng.normal(-0.006, 0.05, DAYS), f["market"])
-    stress = np.where(shock, rng.normal(0, 0.025, DAYS), 0.0)  # системный стресс банков
 
     def stock(beta, noise, **loads):
         r = beta * f["market"] + rng.normal(0.0003, noise, DAYS)
         return r + sum(g * f[k] for k, g in loads.items())
 
     r = {f"OIL{i}": stock(0.8, 0.011, oil=1.0) for i in range(1, 6)}
-    r["SBER"] = stock(1.1, 0.012, banks=1.0, rate=-2) + stress
+    r["SBER"] = stock(1.1, 0.012, banks=1.0, rate=-2)
     r["SBERP"] = r["SBER"] + rng.normal(0, 0.004, DAYS)
-    r["VTB"] = stock(1.2, 0.012, banks=1.0, rate=-3) + stress
+    r["VTB"] = stock(1.2, 0.012, banks=1.0, rate=-3)
     r["MET"] = stock(0.9, 0.012, metals=1.0)
     r["TECH"] = stock(1.2, 0.014, tech=1.0)
     r["NEWT"] = stock(1.4, 0.02, tech=1.2)
@@ -140,11 +144,11 @@ def simulate(seed: int = SEED) -> dict[str, np.ndarray]:
     index = sum(w / 100 * r[p] for p, w in WEIGHTS.items())
     r["MARKET"] = index
     r["IDXA"] = index + rng.normal(0, 0.0007, DAYS)
-    r["IDXB"] = index + rng.normal(0, 0.0008, DAYS)
-    r["CAPF"] = index + rng.normal(0, 0.0012, DAYS)
+    r["IDXB"] = index + rng.normal(0, NOISE["IDXB"], DAYS)
+    r["CAPF"] = index + rng.normal(0, NOISE["CAPF"], DAYS)
     oil = np.mean([r[f"OIL{i}"] for i in range(1, 6)], axis=0)
     banks = (r["SBER"] + r["VTB"]) / 2
-    r["DIVF"] = 0.35 * oil + 0.35 * banks + 0.3 * index + rng.normal(0, 0.002, DAYS)
+    r["DIVF"] = 0.35 * oil + 0.35 * banks + 0.3 * index + rng.normal(0, NOISE["DIVF"], DAYS)
     r["GOLD"] = f["gold"] - 0.15 * f["market"] + rng.normal(0.0002, 0.003, DAYS)
     r["MONEY"] = rng.normal(0.0006, 0.00003, DAYS)
     r["OFZ2"] = -2 * f["rate"] + rng.normal(0.0003, 0.0004, DAYS)

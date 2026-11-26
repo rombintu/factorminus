@@ -128,3 +128,23 @@ def test_banks_cofall_in_worst_days_stronger_than_unrelated(conn):
     assert (
         worst_corr(conn, "SYN_SBER", "SYN_VTB") >= worst_corr(conn, "SYN_OIL1", "SYN_TECH") + 0.15
     )
+
+
+def tracking_error(conn, a, b):
+    """te = std(rₐ − r_b) / std(r_b) на двухдневных доходностях последних 500 будней."""
+    ra, rb = two_day(conn, a), two_day(conn, b)
+    return np.std(ra - rb) / np.std(rb)
+
+
+def two_day(conn, iid):
+    r = returns(conn, iid)[1][-500:]
+    return r[::2] + r[1::2]
+
+
+def test_tracking_error_corridors(conn):
+    base = E["index_twins"][0]
+    lo, hi = E["twin_te"]
+    for twin in (E["index_twins"][1], E["hidden_duplicate"]):
+        assert lo <= tracking_error(conn, twin, base) <= hi, twin
+    assert tracking_error(conn, E["dividend_fund"], base) >= E["dividend_min_te"]
+    assert corr(two_day(conn, E["dividend_fund"]), two_day(conn, base)) >= E["dividend_min_corr"]
