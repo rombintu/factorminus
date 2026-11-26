@@ -1,4 +1,6 @@
 .PHONY: lint test demo docker live
+SHELL := /bin/bash
+.SHELLFLAGS := -o pipefail -c  # код выхода fm demo не теряется в конвейере
 
 lint:
 	uv run ruff check

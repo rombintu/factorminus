@@ -65,7 +65,8 @@ def profile(row: dict, info: dict, members: dict, overrides: dict, labels: dict)
     if role in rules.ROLE_FACTOR:
         return {rules.ROLE_FACTOR[role]: 1.0}, "role"
     if role == "corp_bond":
-        return mix({"rate": 0.5}, {issuer_factor(row, info): 0.5}), "role"
+        own = issuer_profile(row, info, overrides)
+        return mix({"rate": 0.5}, {f: 0.5 * s for f, s in own.items()}), "role"
     if role == "index_fund" and row["index_id"] in members:
         _, parts = members[row["index_id"]]
         total = {}
@@ -83,12 +84,14 @@ def profile(row: dict, info: dict, members: dict, overrides: dict, labels: dict)
     return {"other": 1.0}, "fallback"
 
 
-def issuer_factor(row: dict, info: dict) -> str:
-    """Сектор эмитента облигации: по его акции, иначе по бренду самой облигации."""
+def issuer_profile(row: dict, info: dict, overrides: dict) -> dict:
+    """Профиль эмитента облигации: профиль его акции (с ручным), иначе сектор бренда облигации."""
     key = (row["issuer"] or "").casefold()
-    sectors = [r["sector"] for r in info.values() if r["kind"] == "share" and key
-               and (r["issuer"] or "").casefold() == key]  # fmt: skip
-    return rules.SECTOR_FACTOR.get((sectors or [row["sector"]])[0], "other")
+    shares = [r for r in info.values() if r["kind"] == "share" and key
+              and (r["issuer"] or "").casefold() == key]  # fmt: skip
+    if shares:
+        return profile(shares[0], info, {}, overrides, {})[0]
+    return {rules.SECTOR_FACTOR.get(row["sector"], "other"): 1.0}
 
 
 def mix(a: dict, b: dict) -> dict:

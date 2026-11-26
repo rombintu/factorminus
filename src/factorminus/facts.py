@@ -65,11 +65,14 @@ def hidden_duplicate(c):
     """R2: скрытый дубль по корреляции и ошибке слежения; описание решает серую зону."""
     if c["row"]["kind"] != "etf":
         return None
-    out, index_id = [], c["row"]["index_id"]
+    out, index_id, seen = [], c["row"]["index_id"], set()
     for f in funds(c, c["before"]):
         if index_id and c["u"].info[f]["index_id"] == index_id:
             continue  # это R1
         twin, p = best_pair(c, f)
+        if twin in seen:
+            continue  # фонды на один индекс — один факт
+        seen.add(twin)
         if not p or p["corr"] is None or p["corr"] < R.DUP_CORR or p["te"] is None:
             continue
         score, te = dup_score(c, twin), p["te"]  # описание и ряд — от одного и того же фонда
@@ -78,8 +81,15 @@ def hidden_duplicate(c):
         by_text = te <= R.DUP_TE_MAX and score is not None and score >= R.DUP_SCORE
         dup = not blocked and (te <= R.DUP_TE or by_text)
         kind = "hidden_duplicate" if dup else "close_fund"
+        mine = {"hidden_duplicate": "ваш", "close_fund": "вашему"}[kind]
+        # Цифры — того фонда, что назван: чужой фонд на тот же индекс называется явно.
+        held = (
+            f"{mine} {tick(c, f)}"
+            if twin == f
+            else f"{tick(c, twin)} (тот же индекс, что ваш {tick(c, f)})"
+        )
         text = render(
-            kind, buy=tick(c, c["buy"]), fund=tick(c, f), corr=num(p["corr"]), te=pct(100 * te, 0)
+            kind, buy=tick(c, c["buy"]), fund=held, corr=num(p["corr"]), te=pct(100 * te, 0)
         )
         out.append(Fact(kind, "duplicate" if dup else None, text, overlap(c, f, kind),
                         laya=dup and te > R.DUP_TE, flag="low_confidence" if unsure else None))  # fmt: skip

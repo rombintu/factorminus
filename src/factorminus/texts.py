@@ -4,8 +4,8 @@ from . import rules
 
 T = {
     "same_index": "{buy} повторяет тот же индекс, что ваш {fund}",
-    "hidden_duplicate": "Фонд {buy} почти повторяет ваш {fund}: корреляция {corr}, расхождение {te}",
-    "close_fund": "Фонд {buy} близок к вашему {fund}: корреляция {corr}, расхождение {te}",
+    "hidden_duplicate": "Фонд {buy} почти повторяет {fund}: корреляция {corr}, расхождение {te}",
+    "close_fund": "Фонд {buy} близок к {fund}: корреляция {corr}, расхождение {te}",
     "same_instrument": "Доля эмитента {issuer} станет {after}",
     "same_issuer": "В портфеле уже есть {other} — это тот же эмитент",
     "lookthrough": "{issuer}: {direct} напрямую и {via} через {funds}; станет {after}",

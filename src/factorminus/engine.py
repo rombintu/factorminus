@@ -8,7 +8,7 @@ from typing import NamedTuple
 import httpx
 
 from . import db, labeler, market, profiles, rules, synth, texts
-from .facts import RULES
+from .facts import RULES, issuer_of
 from .contract import VerdictRequest, VerdictResponse
 from .mcp import McpError
 
@@ -58,7 +58,7 @@ class Engine:
     def _verdict(self, req: VerdictRequest) -> VerdictResponse:
         iid = req.instrument_id
         if iid in self.indexes:
-            raise ValueError(f"{iid} — индекс, его нельзя купить: выберите фонд на этот индекс")
+            raise ValueError(f"{iid} — индекс: купить можно только фонд на него")
         positions = {}
         for p in req.portfolio.positions:
             positions[p.instrument_id] = positions.get(p.instrument_id, 0.0) + p.value_rub
@@ -117,8 +117,10 @@ def fetch_row(mcp, iid: str) -> dict:
     else:
         raise McpError(f"{iid}: не найдена ни как акция, ни как фонд, ни как облигация")
     inst = card.get("instrument", card)
-    asset = mcp.call("invest_get_asset", {"id": inst["assetUid"]}).get("asset", {})
-    brand = mcp.call("invest_get_brand", {"id": asset["brand"]["uid"]})
+    uid = inst.get("assetUid")
+    asset = mcp.call("invest_get_asset", {"id": uid}).get("asset", {}) if uid else {}
+    uid = (asset.get("brand") or {}).get("uid")
+    brand = mcp.call("invest_get_brand", {"id": uid}) if uid else {}
     brand = brand.get("brand", brand)
     return {"id": iid, "ticker": inst.get("ticker"), "kind": kind, "role": ROLE_OF_KIND[kind],
             "index_id": None, "name": inst.get("name"), "asset_name": asset.get("name"),
@@ -181,9 +183,9 @@ def flags_of(c: dict, verdict: str) -> set:
     flags = set()
     if market.history(c["m"], c["buy"]) < rules.MIN_COMMON:
         flags.add("description_based")
-    if c["u"].profiles[c["buy"]][1] == "fallback":
-        flags.add("low_confidence")
-    if verdict == "increases_concentration" and c["ea"]["unknown"]:
+    if any(c["u"].profiles[i][1] == "fallback" for i in c["after"]):
+        flags.add("low_confidence")  # профиль покупки или позиции портфеля неизвестен
+    if c["ea"]["unknown"] and (verdict == "increases_concentration" or issuer_of(c["row"])):
         flags.add("composition_unknown")
     last = date.fromisoformat(c["m"].dates[-1])
     for day in weight_dates(c):

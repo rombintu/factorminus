@@ -127,3 +127,14 @@ def test_hidden_duplicate_does_not_depend_on_which_index_twin_is_held():
     via_a = ask(e, {"SYN_IDXA": 800_000}, "SYN_CAPF", cash=200_000).verdict
     via_b = ask(e, {"SYN_IDXB": 800_000}, "SYN_CAPF", cash=200_000).verdict
     assert via_a == via_b == "duplicate"
+
+
+def test_fund_without_composition_flags_issuer_verdicts(engine):
+    """Сбер внутри активного фонда не виден: нейтральный вердикт без флага вводил бы в заблуждение."""
+    resp = ask(engine, {"SYN_DIVF": 500_000, "SYN_SBER": 50_000}, "SYN_SBER", cash=450_000)
+    assert "composition_unknown" in resp.flags
+
+
+def test_fallback_profile_in_portfolio_is_low_confidence(engine):
+    resp = ask(engine, {"SYN_CAPF": 300_000}, "SYN_OIL1", cash=300_000)
+    assert "low_confidence" in resp.flags

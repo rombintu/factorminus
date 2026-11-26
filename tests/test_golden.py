@@ -119,3 +119,15 @@ def test_active_fund_verdict_does_not_depend_on_index_fund(engine):
     for active in G["funds"]["active"]:
         verdicts = {ask(engine, {f: 700_000}, active).verdict for f in G["funds"]["same_index"]}
         assert len(verdicts) == 1, (active, verdicts)
+
+
+def test_close_fund_fact_names_the_fund_whose_numbers_it_shows(engine):
+    resp = ask(engine, {"SBMX_TQBR": 400_000, "TMOS_TQBR": 300_000}, "AKME_TQBR")
+    close = [f for f in [resp.headline, *resp.facts] if "AKME" in f and "корреляция" in f]
+    assert len(close) == 1 and "TMOS" in close[0], resp.facts
+
+
+def test_issuer_bond_uses_issuer_share_override(u):
+    assert u.profiles["RU000A101012_TQCB"][0] == pytest.approx(
+        {"rate": 0.5, "telecom": 0.25, "other": 0.25}
+    )
