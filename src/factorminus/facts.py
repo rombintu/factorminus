@@ -30,10 +30,6 @@ def share_of(shares: dict, name: str) -> float:
     return sum(v for k, v in shares.items() if k.casefold() == name.casefold())
 
 
-def short_name(row: dict) -> str:
-    return row.get("brand") or row["issuer"]
-
-
 def overlap(c, iid: str, kind: str, correlation=None) -> dict:
     p = market.pair(c["m"], c["buy"], iid) if correlation is None else None
     corr = correlation if correlation is not None else (p or {}).get("corr")
@@ -99,7 +95,7 @@ def same_instrument(c):
     if after < R.ISSUER_MAX:
         return None
     return Fact("same_instrument", "increases_concentration",
-                render("same_instrument", issuer=short_name(c["row"]), after=pct(after)))  # fmt: skip
+                render("same_instrument", issuer=c["row"]["issuer"], after=pct(after)))  # fmt: skip
 
 
 def same_issuer(c):
@@ -122,7 +118,7 @@ def lookthrough(c):
     if after < R.ISSUER_MAX or via < R.LOOKTHROUGH_MIN:
         return None
     holders = [tick(c, f) for f in funds(c, c["after"]) if c["u"].info[f]["role"] == "index_fund"]
-    text = render("lookthrough", issuer=short_name(c["row"]), direct=pct(after - via), via=pct(via),
+    text = render("lookthrough", issuer=c["row"]["issuer"], direct=pct(after - via), via=pct(via),
                   funds=", ".join(holders), after=pct(after))  # fmt: skip
     return Fact("lookthrough", "increases_concentration", text)
 

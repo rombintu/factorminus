@@ -1,0 +1,52 @@
+# Эталон связей на реальных данных: только тикеры и ожидания, без цен.
+# Проверяется тестами realdata (tests/test_golden.py) на data/fm.sqlite, в make live.
+# Правка эталона — отдельный коммит с причиной; подгонять под вывод движка нельзя.
+
+[issuer]  # слой 1: один эмитент
+same = [
+    ["SBER_TQBR", "SBERP_TQBR"],
+    ["TATN_TQBR", "TATNP_TQBR"],
+    ["SNGS_TQBR", "SNGSP_TQBR"],
+    ["AFKS_TQBR", "RU000A101012_TQCB"],
+    ["MTSS_TQBR", "RU000A1078S8_TQCB"],
+    ["GAZP_TQBR", "RU000A107050_TQCB"],
+    ["ETLN_TQBR", "RU000A105VU7_TQCB"],
+    ["SGZH_TQBR", "RU000A105SP3_TQCB"],
+    ["SU26236RMFS8_TQOB", "SU26233RMFS5_TQOB", "SU26238RMFS4_TQOB"],
+]
+different = [
+    ["SBER_TQBR", "VTBR_TQBR"],
+    ["MTSS_TQBR", "AFKS_TQBR"],
+    ["GAZP_TQBR", "SIBN_TQBR"],
+    ["LKOH_TQBR", "ROSN_TQBR"],
+]
+
+[funds]  # слой 2
+same_index = ["TMOS_TQBR", "SBMX_TQBR", "EQMX_TQBR", "AMIX_TQBR"]
+no_composition = ["DIVD_TQBR", "AKME_TQBR", "TRUR_TQBR"]
+active = ["AKME_TQBR", "DIVD_TQBR", "TRUR_TQBR"]
+
+[groups]  # слой 3, только verified=true
+afk_sistema = ["MTSS_TQBR", "SGZH_TQBR", "ETLN_TQBR"]
+gazprom = ["SIBN_TQBR", "MSNG_TQBR", "OGKB_TQBR", "TGKA_TQBR"]
+not_one_ownership = ["SBER_TQBR", "VTBR_TQBR"]
+
+[factors]  # слой 8: главный фактор профиля
+LKOH_TQBR = "oil_gas"
+ROSN_TQBR = "oil_gas"
+SBER_TQBR = "finance"
+VTBR_TQBR = "finance"
+YDEX_TQBR = "tech"
+GMKN_TQBR = "materials"
+TGLD_TQBR = "gold"
+LQDT_TQBR = "cash_like"
+TBRU_TQBR = "rate"
+SU26236RMFS8_TQOB = "rate"
+SU26233RMFS5_TQOB = "rate"
+SU26238RMFS4_TQOB = "rate"
+
+[prices]  # слой 9
+min_corr = [["TMOS_TQBR", "EQMX_TQBR", 0.95], ["SBMX_TQBR", "IMOEX_TQBR", 0.95]]
+worst_stronger = [["SBER_TQBR", "VTBR_TQBR"], ["SBER_TQBR", "LKOH_TQBR"]]  # первая пара сильнее второй
+max_unlinked_share_corr = 0.9
+one_index_prices_max = 1.05  # TMOS + SBMX + EQMX: эквивалент по ценам
