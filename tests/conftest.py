@@ -1,12 +1,25 @@
 import json
+from pathlib import Path
 
 import httpx
 import pytest
 
+from factorminus import db
 from factorminus.mcp import Mcp
 
 URL = "https://sandbox-invest-public-api.tbank.ru/mcp"
 TOKEN = "t.fake-test-token-0123456789"
+REAL_DB = Path(__file__).parents[1] / "data" / "fm.sqlite"
+
+
+@pytest.fixture(scope="session")
+def real():
+    """Реальная база для тестов realdata; без неё тест пропускается."""
+    if not REAL_DB.exists():
+        pytest.skip("нет data/fm.sqlite: fm ingest && fm weights")
+    conn = db.connect(REAL_DB)
+    yield conn
+    conn.close()
 
 
 @pytest.fixture(autouse=True)
