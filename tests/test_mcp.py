@@ -98,3 +98,12 @@ def test_negative_retry_after_does_not_crash(monkeypatch):
     server = FakeServer(tools())
     server.fail = [(429, {"Retry-After": "-1"})]
     assert client(server).call("invest_get_share", {}) == SHARE
+
+
+@pytest.mark.parametrize("code", [401, 403])
+def test_rejected_token_is_not_retried(code):
+    server = FakeServer(tools())
+    server.fail = [code, 200, 200]
+    with pytest.raises(McpError, match="токен отклонён"):
+        client(server).call("invest_get_share", {})
+    assert len(server.requests) == 1

@@ -17,8 +17,12 @@ build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-m 'not live'"
-markers = ["live: ходит в песочницу MCP, нужен токен"]
+addopts = "-m 'not live and not realdata and not ml'"
+markers = [
+    "live: ходит в песочницу MCP, нужен токен",
+    "realdata: проверка на реальной базе data/fm.sqlite, без неё пропускается",
+    "ml: настоящая laya, нужна uv sync --extra ml",
+]
 
 [tool.ruff]
 line-length = 100

@@ -115,3 +115,16 @@ def test_index_members_matched_to_instruments(conn):
     assert day == synth.DATES[-1] and len(members) == 12
     assert all(iid == ticker for iid, ticker, _ in members)
     assert sum(w for _, _, w in members) == pytest.approx(100)
+
+
+def worst_corr(conn, a, b):
+    dates, market = returns(conn, E["market"])
+    worst = market <= np.quantile(market, 0.05)
+    return corr(returns(conn, a)[1][worst], returns(conn, b)[1][worst])
+
+
+def test_banks_cofall_in_worst_days_stronger_than_unrelated(conn):
+    """R9 держится на этом: в худшие дни рынка банки связаны сильнее, чем нефть и технологии."""
+    assert (
+        worst_corr(conn, "SYN_SBER", "SYN_VTB") >= worst_corr(conn, "SYN_OIL1", "SYN_TECH") + 0.15
+    )

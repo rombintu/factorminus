@@ -82,3 +82,28 @@ def test_live_tool_answers(monkeypatch, tool, args):
     monkeypatch.chdir(ROOT)  # токен из .env в корне репозитория
     client = mcp.Mcp(config.token(), config.mcp_url())
     assert client.call(tool, args)
+
+
+ISS_REPLY = {"analytics": {
+    "columns": ["indexid", "tradedate", "ticker", "shortnames", "secids", "weight"],
+    "data": [["IMOEX", "2026-11-25", "SBER", "Сбербанк", "SBER", 14.82],
+             ["IMOEX", "2026-11-25", "LKOH", "ЛУКОЙЛ", "LKOH", 13.1],
+             ["IMOEX", "2026-11-25", "OTHER", "Прочие", "OTHER", 72.08]]}}  # fmt: skip
+
+
+def test_iss_weights_parsed_in_percent():
+    transport = httpx.MockTransport(lambda r: httpx.Response(200, json=ISS_REPLY))
+    rows = iss.fetch_weights(transport)
+    assert [r[2] for r in rows] == ["SBER", "LKOH", "OTHER"]
+    assert {r[:2] for r in rows} == {("IMOEX", "2026-11-25")}
+    assert sum(r[3] for r in rows) == pytest.approx(100, abs=0.5)
+
+
+@pytest.mark.parametrize("loaded, code", [(0, 1), (3, 0)])
+def test_ingest_exit_code(monkeypatch, capsys, no_network, loaded, code):
+    monkeypatch.setenv("TINVEST_TOKEN", "t.fake")
+    summary = {"instruments": loaded, "brands": 0, "candles": 0, "errors": ["GONE_TQBR: нет"],
+               "seconds": 0}  # fmt: skip
+    monkeypatch.setattr(cli.ingest, "run", lambda *a, **kw: summary)
+    assert cli.main(["ingest", "--only", "SBER_TQBR"]) == code
+    assert "GONE_TQBR: нет" in capsys.readouterr().out

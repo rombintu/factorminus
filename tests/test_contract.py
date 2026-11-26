@@ -76,3 +76,10 @@ def test_wording_catches_advice(text):
 def test_wording_allows_facts():
     assert wording.problems("SBMX повторяет тот же индекс, что ваш TMOS: корреляция 0,92") == []
     assert wording.problems("Стоимость позиции выросла до 50 000 ₽") == []
+
+
+@pytest.mark.parametrize("word", ["купите", "купи", "покупайте", "продайте", "продавайте", "продай",
+                                  "рекомендуем", "рекомендую", "советуем", "советую", "лучше",
+                                  "следует"])  # fmt: skip
+def test_each_advice_word_caught_alone(word):
+    assert [w.lower() for w in wording.problems(f"Вам {word} SBMX сейчас")] == [word]

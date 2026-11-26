@@ -47,4 +47,11 @@ Docker: `docker compose run --rm app` (демо) или `docker compose run --rm
 
 ## Разработка
 
-`make lint`, `make test` (без сети, меньше секунды), `uv run pytest -m live` (песочница, нужен токен), `make docker`.
+`make lint`, `make test` (без сети, меньше секунды), `make docker`.
+
+CI не ходит в настоящий Т-Банк и ISS: токена там нет. Перед демо и после обновления данных запускайте локально:
+
+```bash
+make live            # fm check, pytest -m live (песочница), pytest -m realdata (эталон на data/fm.sqlite)
+uv run fm ingest && uv run fm weights && uv run fm demo --real
+```

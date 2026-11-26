@@ -13,7 +13,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.13.9"
-      - run: uv sync
+      - run: uv sync --locked  # устаревший uv.lock — ошибка, а не тихая пересборка
       - run: make lint
       - run: make test
       - run: make docker

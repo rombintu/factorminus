@@ -130,3 +130,19 @@ def test_ingest_fills_db_and_rerun_does_not_duplicate(server):
 )
 def test_num(raw, expected):
     assert ingest.num(raw) == expected
+
+
+@pytest.mark.parametrize("kind, expected", [("share", "ПАО Бренд"), ("bond", "ПАО Бренд"),
+                                            ("etf", None), ("currency", None)])  # fmt: skip
+def test_issuer_from_brand_for_shares_and_bonds(kind, expected):
+    assert ingest.issuer(row("X_TQCB", kind), "ПАО Бренд") == expected
+
+
+def test_risk_rates_length_mismatch_is_error(server):
+    server.tools["invest_get_risk_rates"] = lambda a: {"instrumentRiskRates": risk(a)[
+        "instrumentRiskRates"][:-1]}  # fmt: skip
+    conn = db.connect(":memory:")
+    summary = ingest.run(client(server), conn, ROWS[1:3], log=lambda *a: None)
+    assert any("ставки риска" in e for e in summary["errors"])
+    rows = conn.execute("SELECT uid, dshort FROM instruments").fetchall()
+    assert [tuple(r) for r in rows] == [(None, None), (None, None)]
