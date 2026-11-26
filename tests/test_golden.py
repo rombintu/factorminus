@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from factorminus import market, profiles
+from factorminus import market
 from factorminus.contract import VerdictRequest
 from factorminus.engine import Engine
 
