@@ -7,7 +7,7 @@ from typing import NamedTuple
 from . import db, rules
 
 HERE = Path(__file__).parent
-INDEX_REST = "прочие бумаги индекса"  # часть индекса вне вселенной, профиль other
+INDEX_REST = "прочие бумаги индекса или фонда"  # часть состава вне вселенной, профиль other
 
 
 class Universe(NamedTuple):
@@ -54,7 +54,37 @@ def compositions(conn, info: dict) -> dict:
             key = iid if iid in info else INDEX_REST
             parts[key] = parts.get(key, 0.0) + w / total
         out[index_id] = (day, parts)
+    return {**out, **fund_holdings(info)}
+
+
+def fund_holdings(info: dict) -> dict:
+    """Составы фондов из официального раскрытия УК (fund_holdings.csv), ключ — id фонда.
+
+    «@фактор» — класс активов без эмитента (золото, РЕПО, ОФЗ вне вселенной). Остаток до 100%
+    и бумаги вне вселенной — INDEX_REST."""
+    by_ticker = {r["ticker"]: i for i, r in info.items() if r["kind"] == "share"}
+    out = {}
+    for h in read_csv("fund_holdings.csv"):
+        if h["fund_id"] in info:
+            key = (
+                h["ticker"]
+                if h["ticker"].startswith("@")
+                else by_ticker.get(h["ticker"], INDEX_REST)
+            )
+            day, parts = out.setdefault(h["fund_id"], (h["as_of"], {}))
+            parts[key] = parts.get(key, 0.0) + float(h["weight"]) / 100
+    for _, parts in out.values():
+        total = sum(parts.values())
+        if total < 1:
+            parts[INDEX_REST] = parts.get(INDEX_REST, 0.0) + 1 - total
+        for k in parts:
+            parts[k] /= max(total, 1.0)
     return out
+
+
+def comp_key(row: dict) -> str:
+    """Ключ состава в Universe.members: индекс у индексного фонда, свой id у остальных."""
+    return row["index_id"] if row["role"] == "index_fund" else row["id"]
 
 
 def profile(row: dict, info: dict, members: dict, overrides: dict, labels: dict):
@@ -67,13 +97,12 @@ def profile(row: dict, info: dict, members: dict, overrides: dict, labels: dict)
     if role == "corp_bond":
         own = issuer_profile(row, info, overrides)
         return mix({"rate": 0.5}, {f: 0.5 * s for f, s in own.items()}), "role"
-    if role == "index_fund" and row["index_id"] in members:
-        _, parts = members[row["index_id"]]
+    if row["kind"] == "etf" and comp_key(row) in members:
+        _, parts = members[comp_key(row)]
         total = {}
         for m, w in parts.items():
-            sub = (
-                {"other": 1.0} if m == INDEX_REST else profile(info[m], info, {}, overrides, {})[0]
-            )
+            sub = {"other": 1.0} if m == INDEX_REST else {m[1:]: 1.0} if m[0] == "@" else None
+            sub = sub or profile(info[m], info, {}, overrides, {})[0]
             total = mix(total, {f: s * w for f, s in sub.items()})
         return total, "composition"
     if row["kind"] == "share" and row["sector"] in rules.SECTOR_FACTOR:
@@ -109,9 +138,11 @@ def exposures(u: Universe, positions: dict, cash: float) -> dict:
     for iid, value in positions.items():
         share, row = 100 * value / total, u.info[iid]
         factors = mix(factors, {f: share * s for f, s in u.profiles[iid][0].items()})
-        parts = u.members.get(row["index_id"]) if row["role"] == "index_fund" else None
+        parts = u.members.get(comp_key(row)) if row["kind"] == "etf" else None
         if parts:
             for m, w in parts[1].items():
+                if m[0] == "@":
+                    continue  # золото, деньги, ОФЗ вне вселенной — не эмитенты
                 name = INDEX_REST if m == INDEX_REST else u.info[m]["issuer"]
                 add(issuers if m != INDEX_REST else spread, names, name, share * w)
                 if m != INDEX_REST:

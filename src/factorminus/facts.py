@@ -2,7 +2,7 @@
 
 from typing import NamedTuple
 
-from . import labeler, market, rules
+from . import labeler, market, profiles, rules
 from .texts import factor, num, pct, render
 
 R = rules
@@ -144,7 +144,8 @@ def lookthrough(c):
     after, via = share_of(c["ea"]["issuers"], name), share_of(c["ea"]["via_funds"], name)
     if after < R.ISSUER_MAX or via < R.LOOKTHROUGH_MIN:
         return None
-    holders = [tick(c, f) for f in funds(c, c["after"]) if c["u"].info[f]["role"] == "index_fund"]
+    holders = [tick(c, f) for f in funds(c, c["after"])
+               if profiles.comp_key(c["u"].info[f]) in c["u"].members]  # fmt: skip
     text = render("lookthrough", issuer=c["row"]["issuer"], direct=pct(after - via), via=pct(via),
                   funds=", ".join(holders), after=pct(after))  # fmt: skip
     return Fact("lookthrough", "increases_concentration", text)

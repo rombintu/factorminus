@@ -198,16 +198,19 @@ def flags_of(c: dict, verdict: str) -> set:
     return flags
 
 
-def weight_dates(c: dict) -> list[str]:
-    """Даты весов индексов, через которые раскладываются фонды портфеля после покупки."""
+def weight_dates(c: dict, index: bool | None = None) -> list[str]:
+    """Даты составов фондов портфеля после покупки: index=True — веса индексов,
+    False — раскрытие УК (fund_holdings.csv), None — все."""
     u = c["u"]
-    ids = {u.info[i]["index_id"] for i in c["after"] if u.info[i]["role"] == "index_fund"}
-    return [u.members[x][0] for x in ids if x in u.members]
+    keys = {profiles.comp_key(u.info[i]) for i in c["after"] if u.info[i]["kind"] == "etf"
+            and (index is None or (u.info[i]["role"] == "index_fund") == index)}  # fmt: skip
+    return [u.members[k][0] for k in keys if k in u.members]
 
 
 def as_of(c: dict) -> dict:
-    days = weight_dates(c)
-    return {"candles": str(c["m"].dates[-1]), "index_weights": max(days) if days else None}
+    idx, own = weight_dates(c, True), weight_dates(c, False)
+    return {"candles": str(c["m"].dates[-1]), "index_weights": max(idx) if idx else None,
+            "fund_holdings": max(own) if own else None}  # fmt: skip
 
 
 def percents(shares: dict, to_100: bool = False) -> dict:

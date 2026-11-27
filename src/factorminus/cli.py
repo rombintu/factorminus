@@ -177,10 +177,10 @@ def cmd_explain(args) -> None:
     print(
         f"профиль ({source}): " + ", ".join(f"{texts.factor(f)} {v:.2f}" for f, v in top(profile))
     )
-    if row["role"] == "index_fund" and row["index_id"] in u.members:
-        day, parts = u.members[row["index_id"]]
+    if row["kind"] == "etf" and profiles.comp_key(row) in u.members:
+        day, parts = u.members[profiles.comp_key(row)]
         shown = ", ".join(f"{k} {texts.pct(100 * v)}" for k, v in top(parts, 12))
-        print(f"состав {row['index_id']} на {day}: {shown}")
+        print(f"состав {profiles.comp_key(row)} на {day}: {shown}")
     key = (row["issuer"] or "").casefold()
     for g in profiles.read_csv("groups.csv"):
         if key and g["issuer"].casefold() == key:

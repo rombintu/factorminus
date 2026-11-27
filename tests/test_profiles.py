@@ -83,3 +83,46 @@ def equal(*ids):
 def test_diversification_by_factors_and_issuers(u, ids, factors, issuers):
     d = profiles.diversity(profiles.exposures(u, equal(*ids), cash=50_000))
     assert d == {"factors": pytest.approx(factors), "issuers": pytest.approx(issuers)}
+
+
+CAPF_HOLDINGS = [  # тестовый состав активного фонда: две бумаги, золото и остаток
+    {
+        "fund_id": "SYN_CAPF",
+        "ticker": "SYN_SBER",
+        "weight": "40",
+        "as_of": "2026-11-01",
+        "source": "тест",
+    },
+    {
+        "fund_id": "SYN_CAPF",
+        "ticker": "SYN_OIL1",
+        "weight": "30",
+        "as_of": "2026-11-01",
+        "source": "тест",
+    },
+    {
+        "fund_id": "SYN_CAPF",
+        "ticker": "@gold",
+        "weight": "20",
+        "as_of": "2026-11-01",
+        "source": "тест",
+    },
+]
+
+
+@pytest.fixture
+def with_holdings(monkeypatch):
+    real = profiles.read_csv
+    monkeypatch.setattr(profiles, "read_csv",
+                        lambda name: CAPF_HOLDINGS if name == "fund_holdings.csv" else real(name))  # fmt: skip
+    return profiles.load(synth_db(), synth=True)
+
+
+def test_active_fund_profile_and_issuers_from_holdings(with_holdings):
+    u = with_holdings
+    profile, source = u.profiles["SYN_CAPF"]
+    assert source == "composition"
+    assert profile == pytest.approx({"finance": 0.4, "oil_gas": 0.3, "gold": 0.2, "other": 0.1})
+    e = profiles.exposures(u, {"SYN_CAPF": 500_000}, cash=500_000)
+    assert e["issuers"]["ПАО Синтбанк"] == pytest.approx(20) and e["unknown"] == []
+    assert u.members["SYN_CAPF"][0] == "2026-11-01"
