@@ -71,12 +71,6 @@ def cmd_judge(args) -> int:
     return 0
 
 
-def request(portfolio: dict, cash: float, buy: str, amount: float) -> VerdictRequest:
-    positions = [{"instrument_id": i, "value_rub": v} for i, v in portfolio.items()]
-    return VerdictRequest(portfolio={"positions": positions, "cash_rub": cash},
-                          operation="buy", instrument_id=buy, amount_rub=amount)  # fmt: skip
-
-
 def plaque(resp, buy: str, amount: float) -> str:
     lines = [
         f"{buy} на {texts.rub(amount)} → {resp.verdict} ({resp.severity})",
@@ -105,7 +99,7 @@ def cmd_demo(args) -> int:
             portfolio, cash = dict(d["portfolio"]), d["cash"]
             print(f"\n== {d['name']}")
             for (buy, amount), want in zip(d["steps"], d["expect"]):
-                resp = engine.verdict(request(portfolio, cash, buy, amount))
+                resp = engine.verdict(judge_train.request(portfolio, cash, buy, amount))
                 print(plaque(resp, buy, amount))
                 if want != "*" and resp.verdict not in ([want] if isinstance(want, str) else want):
                     print(f"  ! ожидался {want}")

@@ -13,7 +13,6 @@ class Fact(NamedTuple):
     verdict: str | None  # None — факт без вердикта (R9, R10, близкий фонд, кластер ставки)
     text: str
     overlap: dict | None = None
-    laya: bool = False  # вывод зависит от разметки laya
     flag: str | None = None
 
 
@@ -92,7 +91,7 @@ def hidden_duplicate(c):
             kind, buy=tick(c, c["buy"]), fund=held, corr=num(p["corr"]), te=pct(100 * te, 0)
         )
         out.append(Fact(kind, "duplicate" if dup else None, text, overlap(c, f, kind),
-                        laya=dup and te > R.DUP_TE, flag="low_confidence" if unsure else None))  # fmt: skip
+                        flag="low_confidence" if unsure else None))  # fmt: skip
     return out
 
 

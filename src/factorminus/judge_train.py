@@ -17,13 +17,7 @@ from .contract import VerdictRequest
 from .engine import Engine
 
 MERGE = {"reduces_skew": "positive", "adds_factor": "positive"}
-CAP_REAL = {
-    "duplicate": 400,
-    "increases_concentration": 450,
-    "increases_skew": 450,
-    "positive": 450,
-    "neutral": 450,
-}
+CAP_REAL = {"duplicate": 400, "increases_concentration": 450, "increases_skew": 450, "positive": 450, "neutral": 450}  # fmt: skip
 CAP_SYNTH = {k: 300 for k in CAP_REAL}  # 2200 реальных + 1500 синтетических, как в эксперименте 7
 BANDS = (0.95, 0.90)
 POOLS = {"real": 9000, "synth": 6000, "test": 400}  # размеры пулов и каждого контроля
@@ -158,19 +152,13 @@ def train(real_db: Path, out: Path, log=print) -> dict:
     rows = balanced(real[POOLS["test"] :], CAP_REAL) + balanced(syn[POOLS["test"] :], CAP_SYNTH)
     random.Random(5).shuffle(rows)
     fit, cal = split_calibration(rows)
-    log(
-        f"обучение {len(rows)} ({len(fit)} головы + {len(cal)} калибровка): {dict(Counter(r['cls'] for r in rows))}"
-    )
-    log(
-        f"контроль: {dict(Counter(r['set'] for r in test + hand + demo))}; подготовка {time.time() - started:.0f} с"
-    )
+    log(f"обучение {len(rows)} ({len(fit)} головы + {len(cal)} калибровка): {dict(Counter(r['cls'] for r in rows))}\n"
+        f"контроль: {dict(Counter(r['set'] for r in test + hand + demo))}; подготовка {time.time() - started:.0f} с")  # fmt: skip
     import laya
 
     agent = laya.Agent(vegaml="0.8b")
     gold = lambda part: [{"state": r["text"], "gold": {"verdict": r["cls"]}} for r in part]  # noqa: E731
-    report = agent.fit(
-        gold(fit), questions=judge.QUESTIONS, calibration_rows=gold(cal), target_precision=BANDS[0]
-    )
+    report = agent.fit(gold(fit), questions=judge.QUESTIONS, calibration_rows=gold(cal), target_precision=BANDS[0])  # fmt: skip
     out.mkdir(parents=True, exist_ok=True)
     agent.save_calibration(str(out))
     agent.calibrate(gold(cal), questions=judge.QUESTIONS, target_precision=BANDS[1])
@@ -179,9 +167,7 @@ def train(real_db: Path, out: Path, log=print) -> dict:
     head = report.get("heads", {}).get("verdict", {})
     summary = {"rows": len(rows), "fit": len(fit), "calibration": len(cal), "minutes": round((time.time() - started) / 60, 1),
                **{k: head.get(k) for k in ("cv_accuracy", "cv", "engine_accuracy", "chance", "used_by_auto")}}  # fmt: skip
-    (out / "train.json").write_text(
-        json.dumps({"summary": summary, "report": report}, ensure_ascii=False, default=str)
-    )
+    (out / "train.json").write_text(json.dumps({"summary": summary, "report": report}, ensure_ascii=False, default=str))  # fmt: skip
     log(json.dumps(summary, ensure_ascii=False, default=str))
     return summary
 

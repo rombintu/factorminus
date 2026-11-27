@@ -71,3 +71,30 @@ def test_graph_text_links():
     assert "внутри покупаемого фонда эта бумага весит 15,0%" in text(
         {"SYN_SBER": 900_000}, "SYN_IDXA"
     )
+
+
+@pytest.mark.ml
+def test_trained_judge_on_hand_and_demo():
+    """Настоящая laya с головами из data/judge: вся система — 10 из 10 демо, laya одна — ≥ 85%."""
+    import json
+    from pathlib import Path
+
+    from conftest import REAL_DB
+
+    from factorminus import judge_train
+
+    heads = REAL_DB.parent / "judge"
+    if not judge.available(heads):
+        pytest.skip("нет голов: fm judge train")
+    rows = [
+        r for r in json.loads((heads / "control.json").read_text()) if r["set"] in ("hand", "demo")
+    ]
+    engines, spy = judge_train.engines(Path(REAL_DB)), judge_train.Spy(judge.LayaJudge(heads))
+    for r in rows:
+        e = engines["real" if r.get("src") == "real" else "synth"]
+        e.judge = spy
+        resp = e.verdict(judge_train.request(r["pos"], r["cash"], r["buy"], r["amount"]))
+        r.update(laya=spy.last.verdict, system=judge_train.cls(resp.verdict))
+    demo, hand = ([r for r in rows if r["set"] == s] for s in ("demo", "hand"))
+    assert [r["id"] for r in demo if r["system"] not in r["want"]] == []
+    assert sum(r["laya"] in r["want"] for r in hand) / len(hand) >= 0.85

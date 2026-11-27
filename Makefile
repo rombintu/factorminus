@@ -1,4 +1,4 @@
-.PHONY: lint test demo docker live
+.PHONY: lint test demo docker live demo-ai
 SHELL := /bin/bash
 .SHELLFLAGS := -o pipefail -c  # код выхода fm demo не теряется в конвейере
 
@@ -22,3 +22,9 @@ live:
 	uv run fm check
 	uv run pytest -m live
 	uv run pytest -m realdata
+
+# ИИ-судья локально: laya, головы (обучение ~45 мин, если голов ещё нет), демо на реальной базе.
+demo-ai:
+	uv sync --extra ml
+	test -f data/judge/manifest.json || uv run fm judge train
+	uv run fm demo --real
