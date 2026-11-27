@@ -5,6 +5,10 @@ description = "Фактор-минус: плашка о ложной дивер�
 requires-python = ">=3.12,<3.13"
 dependencies = ["httpx==0.28.1", "pydantic==2.12.5", "numpy==2.3.5", "certifi==2025.11.12"]
 
+[project.optional-dependencies]
+# ИИ-судья: uv sync --extra ml. В Docker и CI не ставится.
+ml = ["laya==0.5.1", "vegaml==0.17.2", "torch"]
+
 [project.scripts]
 fm = "factorminus.cli:main"
 
@@ -26,3 +30,11 @@ markers = [
 
 [tool.ruff]
 line-length = 100
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
