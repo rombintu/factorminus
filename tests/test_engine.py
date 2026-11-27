@@ -155,3 +155,11 @@ def test_neutral_with_close_fund_says_so_in_headline(engine):
 def test_same_issuer_pair_gives_no_shock_fact(engine):
     resp = ask(engine, {"SYN_SBER": 300_000, "SYN_GOLD": 300_000}, "SYN_SBERP", cash=400_000)
     assert "same_issuer" in resp.trace.rules_fired and "shock_cofall" not in resp.trace.rules_fired
+
+
+def test_skew_counts_invested_part_without_cash(engine):
+    """Покупка на свои деньги может снизить перекос: доли считаются без денег на счёте."""
+    oil = {f"SYN_OIL{i}": 120_000 for i in range(1, 5)}
+    resp = ask(engine, {**oil, "SYN_SBER": 300_000}, "SYN_GOLD", cash=220_000)
+    assert resp.verdict == "reduces_skew"
+    assert "61,5% → 57,8% вложенных средств" in resp.headline

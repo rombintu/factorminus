@@ -165,14 +165,19 @@ def group(c):
 
 
 def risk(e: dict) -> dict:
-    return {f: v for f, v in e["factors"].items() if f not in R.NOT_RISK}
+    """Доли факторов риска от вложенной части, без денег: иначе покупка на свои деньги
+    не может снизить перекос (объём портфеля не меняется)."""
+    invested = 100 - e["factors"].get("cash", 0.0)
+    if invested <= 0:
+        return {}
+    return {f: 100 * v / invested for f, v in e["factors"].items() if f not in R.NOT_RISK}
 
 
 def skew_up(c):
     """R7: крупнейший фактор после ≥ 40% и вырос на 3 п.п. и больше."""
     after = risk(c["ea"])
     top = max(after, key=after.get, default=None)
-    before = c["eb"]["factors"].get(top, 0.0)
+    before = risk(c["eb"]).get(top, 0.0)
     if top is None or after[top] < R.SKEW_MAX or after[top] - before < R.SKEW_STEP:
         return None
     text = render("skew_up", factor=factor(top, True), before=pct(before), after=pct(after[top]))
@@ -185,7 +190,7 @@ def skew_down(c):
     top = max(before, key=before.get, default=None)
     if top is None or c["corr"] is None or c["corr"] > R.REDUCE_MAX_CORR:
         return None
-    after = c["ea"]["factors"].get(top, 0.0)
+    after = risk(c["ea"]).get(top, 0.0)
     if after - before[top] > -R.SKEW_STEP:
         return None
     text = render("skew_down", factor=factor(top, True), before=pct(before[top]), after=pct(after))
@@ -196,7 +201,7 @@ def new_factor(c):
     """R8: главного фактора бумаги в портфеле не было (< 2%)."""
     own = {f: s for f, s in c["u"].profiles[c["buy"]][0].items() if f not in R.NOT_RISK}
     main = max(own, key=own.get, default=None)
-    if main is None or c["eb"]["factors"].get(main, 0.0) >= R.NEW_FACTOR:
+    if main is None or risk(c["eb"]).get(main, 0.0) >= R.NEW_FACTOR:
         return None
     return Fact("new_factor", "adds_factor", render("new_factor", factor=factor(main)))
 
