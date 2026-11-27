@@ -20,7 +20,11 @@ MERGE = {"reduces_skew": "positive", "adds_factor": "positive"}
 CAP_REAL = {"duplicate": 400, "increases_concentration": 450, "increases_skew": 450, "positive": 450, "neutral": 450}  # fmt: skip
 CAP_SYNTH = {k: 300 for k in CAP_REAL}  # 2200 реальных + 1500 синтетических, как в эксперименте 7
 BANDS = (0.95, 0.90)
-POOLS = {"real": 9000, "synth": 6000, "test": 400}  # размеры пулов и каждого контроля
+POOLS = {
+    "real": 15000,
+    "synth": 10000,
+    "test": 400,
+}  # пулы обучения (с запасом на редкие классы) и контроля
 ROOT = Path(__file__).parent
 
 
@@ -143,13 +147,13 @@ def train(real_db: Path, out: Path, log=print) -> dict:
     if "real" not in eng:
         raise ValueError("нет реальной базы: fm ingest && fm weights")
     hand, demo, forbid = hand_and_demo(eng)
-    real = pool(eng["real"], False, POOLS["real"], seed=21)
+    # Контроль — свои seed; его наборы бумаг, как и кейсы с демо, в обучение не попадают.
+    test = [{**r, "set": f"test_{name}", "want": [r["cls"]]} for name, flag, seed in (("real", False, 101), ("synth", True, 103))
+            for r in pool(eng[name], flag, POOLS["test"], seed=seed, forbid=forbid)]  # fmt: skip
+    forbid = forbid | {frozenset(r["pos"]) for r in test}
+    real = pool(eng["real"], False, POOLS["real"], seed=21, forbid=forbid)
     syn = pool(eng["synth"], True, POOLS["synth"], seed=33, forbid=forbid)
-    random.Random(4).shuffle(real)
-    random.Random(8).shuffle(syn)
-    test = [{**r, "set": s, "want": [r["cls"]]} for s, part in (("test_real", real[: POOLS["test"]]), ("test_synth", syn[: POOLS["test"]]))
-            for r in part]  # fmt: skip
-    rows = balanced(real[POOLS["test"] :], CAP_REAL) + balanced(syn[POOLS["test"] :], CAP_SYNTH)
+    rows = balanced(real, CAP_REAL) + balanced(syn, CAP_SYNTH)
     random.Random(5).shuffle(rows)
     fit, cal = split_calibration(rows)
     log(f"обучение {len(rows)} ({len(fit)} головы + {len(cal)} калибровка): {dict(Counter(r['cls'] for r in rows))}\n"
@@ -184,6 +188,8 @@ class Spy:
 
 
 def evaluate(real_db: Path, heads: Path, log=print) -> dict:
+    if not (heads / "control.json").exists() or not judge.available(heads):
+        raise ValueError(f"в {heads} нет обученных голов и контроля: fm judge train")
     rows, eng = json.loads((heads / "control.json").read_text()), engines(real_db)
     spy = Spy(judge.LayaJudge(heads))
     spy.judge(rows[0]["text"])  # загрузка модели — вне замера времени

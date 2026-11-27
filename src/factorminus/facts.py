@@ -174,12 +174,20 @@ def risk(e: dict) -> dict:
 
 
 def skew_up(c):
-    """R7: крупнейший фактор после ≥ 40% и вырос на 3 п.п. и больше."""
-    after = risk(c["ea"])
+    """R7: крупнейший фактор после ≥ 40%, и максимум доли вырос на 3 п.п. и больше.
+
+    Сравнивается максимум до и после, а не доля нового лидера: покупка, после которой
+    лидер сменился, а максимум упал, перекос снижает, а не усиливает."""
+    after, was = risk(c["ea"]), risk(c["eb"])
     top = max(after, key=after.get, default=None)
-    before = risk(c["eb"]).get(top, 0.0)
-    if top is None or after[top] < R.SKEW_MAX or after[top] - before < R.SKEW_STEP:
+    if (
+        top is None
+        or not was
+        or after[top] < R.SKEW_MAX
+        or after[top] - max(was.values()) < R.SKEW_STEP
+    ):
         return None
+    before = was.get(top, 0.0)
     text = render("skew_up", factor=factor(top, True), before=pct(before), after=pct(after[top]))
     return Fact("skew_up", "increases_skew", text)
 

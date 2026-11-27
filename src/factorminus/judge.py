@@ -58,7 +58,7 @@ class LayaJudge:
             self.agent = laya.Agent(vegaml="0.8b")
             self.agent.load_calibration(str(self.heads))
         a = self.agent.predict(text, QUESTIONS)["answers"]["verdict"]
-        return Judgement(a["choice"], a.get("probabilities", {}), a.get("route", "auto"))
+        return Judgement(a["choice"], a.get("probabilities", {}), a.get("route", "review"))
 
 
 def available(heads: Path = HEADS) -> bool:

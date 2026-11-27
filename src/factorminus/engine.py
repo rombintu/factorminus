@@ -80,7 +80,8 @@ class Engine:
                 return simple("unavailable", "unavailable")
             u, laya_used = found
             extra = {"preliminary", "description_based"}
-        return assemble(context(w._replace(u=u), req, positions), extra, laya_used, self.judge)
+        judge_ = None if extra else self.judge  # бумаги не из базы в обучении судьи не было
+        return assemble(context(w._replace(u=u), req, positions), extra, laya_used, judge_)
 
     def preliminary(self, iid: str, u: profiles.Universe):
         """Бумаги нет в базе: карточка, актив и бренд из MCP. None — MCP недоступен."""
@@ -156,7 +157,13 @@ def assemble(c: dict, flags: set, laya_used: bool, judge_=None) -> VerdictRespon
         out = rule(c)
         found += out if isinstance(out, list) else [out] if out else []
     fired = sorted((f for f in found if f.verdict), key=lambda f: PRIORITY.index(f.verdict))
-    j = judge_.judge(judge.graph_text(c)) if judge_ else None
+    try:
+        j = judge_.judge(judge.graph_text(c)) if judge_ else None
+    except Exception as e:  # noqa: BLE001 — любой сбой laya: решают правила, вердикт не теряется
+        print(
+            f"ИИ-судья недоступен ({type(e).__name__}: {e}): вердикт по правилам", file=sys.stderr
+        )
+        j, judge_ = None, None
     verdict, echelon = judge.decide(
         fired[0].verdict if fired else "neutral", {f.verdict for f in fired}, j
     )

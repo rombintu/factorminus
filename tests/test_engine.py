@@ -163,3 +163,21 @@ def test_skew_counts_invested_part_without_cash(engine):
     resp = ask(engine, {**oil, "SYN_SBER": 300_000}, "SYN_GOLD", cash=220_000)
     assert resp.verdict == "reduces_skew"
     assert "61,5% → 57,8% вложенных средств" in resp.headline
+
+
+@pytest.mark.parametrize(
+    "portfolio, buy, amount, cash",
+    [
+        (
+            {"SYN_OIL1": 200_000, "SYN_SBER": 200_000},
+            "SYN_MET",
+            300_000,
+            600_000,
+        ),  # макс. 50% → 42,9%
+        ({"SYN_OIL1": 100_000}, "SYN_SBER", 200_000, 900_000),  # нефть 100% → 33%
+        ({"SYN_OIL1": 100_000, "SYN_OIL2": 100_000}, "SYN_GOLD", 300_000, 600_000),  # 100% → 40%
+    ],
+)
+def test_buy_that_lowers_the_top_factor_is_not_skew_up(engine, portfolio, buy, amount, cash):
+    resp = ask(engine, portfolio, buy, cash=cash, amount=amount)
+    assert "skew_up" not in resp.trace.rules_fired and resp.verdict != "increases_skew"

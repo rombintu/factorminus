@@ -98,3 +98,27 @@ def test_trained_judge_on_hand_and_demo():
     demo, hand = ([r for r in rows if r["set"] == s] for s in ("demo", "hand"))
     assert [r["id"] for r in demo if r["system"] not in r["want"]] == []
     assert sum(r["laya"] in r["want"] for r in hand) / len(hand) >= 0.85
+
+
+class Broken:
+    def judge(self, text):
+        raise RuntimeError("головы повреждены")
+
+
+def test_judge_failure_falls_back_to_rules(capsys):
+    resp = ask(
+        Engine(synth_conn(), judge=Broken()), {"SYN_IDXA": 900_000}, "SYN_IDXB", cash=100_000
+    )
+    assert (resp.verdict, resp.trace.echelon) == ("duplicate", "rules")
+    assert "ИИ-судья недоступен" in capsys.readouterr().err
+
+
+def test_judge_not_asked_for_paper_outside_base():
+    fake = judge.FakeJudge("duplicate")
+    resp = ask(
+        Engine(synth_conn(), mcp=synth.OfflineMcp(), judge=fake),
+        {"SYN_SBER": 100_000},
+        "SYN_GHOST",
+        cash=100_000,
+    )
+    assert "preliminary" in resp.flags and fake.texts == [] and resp.trace.echelon == "rules"
