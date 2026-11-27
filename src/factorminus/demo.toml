@@ -15,10 +15,11 @@ expect = ["duplicate", "duplicate"]
 [[demo]]
 name = "Перекос в нефть"
 set = "synth"
-cash = 220000
-portfolio = { SYN_OIL1 = 120000, SYN_OIL2 = 120000, SYN_OIL3 = 120000, SYN_OIL4 = 120000, SYN_SBER = 300000 }
+cash = 400000
+portfolio = { SYN_OIL1 = 100000, SYN_OIL2 = 100000, SYN_OIL3 = 100000, SYN_SBER = 200000, SYN_MET = 100000 }
 steps = [["SYN_OIL5", 50000], ["SYN_GOLD", 50000]]
-expect = ["increases_skew", ["adds_factor", "reduces_skew"]]
+# нефть от вложенных средств: 300 / 600 = 50% → 350 / 650 = 53,8% → 350 / 700 = 50%
+expect = ["increases_skew", "reduces_skew"]
 
 [[demo]]
 name = "Профи: Синтбанк напрямую и через фонд"
@@ -41,9 +42,10 @@ expect = ["duplicate", "duplicate"]
 [[demo]]
 name = "Средний: нефть и Сбер → SNGS → TGLD"
 set = "real"
-cash = 200000
-portfolio = { LKOH_TQBR = 200000, ROSN_TQBR = 150000, TATN_TQBR = 150000, GAZP_TQBR = 100000, SBER_TQBR = 200000 }
+cash = 400000
+portfolio = { LKOH_TQBR = 120000, ROSN_TQBR = 100000, TATN_TQBR = 80000, SBER_TQBR = 150000, GMKN_TQBR = 80000, MGNT_TQBR = 70000 }
 steps = [["SNGS_TQBR", 50000], ["TGLD_TQBR", 50000]]
+# нефть от вложенных средств: 300 / 600 = 50% → 350 / 650 = 53,8% → 350 / 700 = 50%
 expect = ["increases_skew", ["reduces_skew", "adds_factor"]]
 
 [[demo]]
