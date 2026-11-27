@@ -23,7 +23,8 @@ different = [
 
 [funds]  # слой 2
 same_index = ["TMOS_TQBR", "SBMX_TQBR", "EQMX_TQBR", "AMIX_TQBR"]
-no_composition = ["DIVD_TQBR", "AKME_TQBR", "TRUR_TQBR"]
+no_composition = ["AKME_TQBR"]  # официального раскрытия за 2026 год не нашлось
+with_holdings = ["DIVD_TQBR", "TRUR_TQBR"]  # справки о СЧА УК, fund_holdings.csv
 active = ["AKME_TQBR", "DIVD_TQBR", "TRUR_TQBR"]
 
 [groups]  # слой 3, только verified=true

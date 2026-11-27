@@ -131,3 +131,11 @@ def test_issuer_bond_uses_issuer_share_override(u):
     assert u.profiles["RU000A101012_TQCB"][0] == pytest.approx(
         {"rate": 0.5, "telecom": 0.25, "other": 0.25}
     )
+
+
+def test_layer2_active_funds_with_holdings(engine, u):
+    for fund in G["funds"]["with_holdings"]:
+        assert u.profiles[fund][1] == "composition", fund
+        resp = ask(engine, {fund: 500_000, "SBER_TQBR": 200_000}, "SBER_TQBR")
+        assert "composition_unknown" not in resp.flags and resp.data_as_of["fund_holdings"], fund
+        assert any("через" in f and fund[:4] in f for f in [resp.headline, *resp.facts]), resp.facts
