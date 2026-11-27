@@ -1,0 +1,177 @@
+"""ИИ-судья: laya выбирает вердикт по тексту графа связей покупки с портфелем.
+
+Код строит граф и считает факты, laya выбирает вердикт, код его подтверждает (decide).
+graph_text — одна функция и для обучения, и для работы: обученные головы читают именно этот текст.
+"""
+
+import importlib.util
+from pathlib import Path
+from typing import NamedTuple
+
+from . import facts, market, profiles, rules
+
+HEADS = Path("data/judge")
+QUESTIONS = {
+    "verdict": {
+        "type": "choice",
+        "instructions": "Какой вердикт дать этой покупке для данного портфеля?",
+        "criteria": {
+            "duplicate": "покупка почти повторяет фонд, который уже есть в портфеле",
+            "increases_concentration": "слишком большая доля портфеля приходится на одного эмитента или группу компаний",
+            "increases_skew": "растёт перекос портфеля в одну отрасль",
+            "positive": "покупка добавляет новую отрасль или снижает перекос",
+            "neutral": "значимой связи с портфелем нет",
+        },
+    }
+}
+POSITIVE = ("reduces_skew", "adds_factor")  # «positive» у laya; порядок — приоритет правил
+KIND = {"etf": "фонд", "share": "акция"}
+
+
+class Judgement(NamedTuple):
+    verdict: str  # duplicate | increases_concentration | increases_skew | positive | neutral
+    probabilities: dict
+    route: str  # auto — laya уверена; review — не уверена
+
+
+class FakeJudge:
+    """Для тестов: заданный вердикт и route; запоминает тексты графа."""
+
+    def __init__(self, verdict: str, route: str = "auto"):
+        self.verdict, self.route, self.texts = verdict, route, []
+
+    def judge(self, text: str) -> Judgement:
+        self.texts.append(text)
+        return Judgement(self.verdict, {self.verdict: 1.0}, self.route)
+
+
+class LayaJudge:
+    """laya.Agent(vegaml="0.8b") и обученные головы; загрузка один раз, при первом вердикте."""
+
+    def __init__(self, heads: Path = HEADS):
+        self.heads, self.agent = Path(heads), None
+
+    def judge(self, text: str) -> Judgement:
+        if self.agent is None:
+            import laya
+
+            self.agent = laya.Agent(vegaml="0.8b")
+            self.agent.load_calibration(str(self.heads))
+        a = self.agent.predict(text, QUESTIONS)["answers"]["verdict"]
+        return Judgement(a["choice"], a.get("probabilities", {}), a.get("route", "auto"))
+
+
+def available(heads: Path = HEADS) -> bool:
+    """laya установлена и головы обучены."""
+    return importlib.util.find_spec("laya") is not None and (Path(heads) / "manifest.json").exists()
+
+
+def p(x: float) -> str:
+    return f"{x:.1f}%".replace(".", ",")
+
+
+def main_factor(u, iid: str) -> str:
+    prof = u.profiles[iid][0]
+    return max(prof, key=prof.get)
+
+
+def inside(u, fund: str, iid: str) -> float | None:
+    """Вес бумаги внутри фонда по его составу (индекс или раскрытие УК)."""
+    row = u.info[fund]
+    if row["kind"] != "etf":
+        return None
+    return u.members.get(profiles.comp_key(row), (None, {}))[1].get(iid)
+
+
+def groups_of(u, issuer: str | None, kind: str) -> set:
+    key = (issuer or "").casefold()
+    return {
+        g["group_name"]
+        for g in u.groups
+        if key and g["issuer"].casefold() == key and g["type"] == kind
+    }
+
+
+def links(c, pid: str) -> list[str]:
+    """Связи покупки с одной позицией портфеля."""
+    u, m, buy = c["u"], c["m"], c["buy"]
+    rb, rp = u.info[buy], u.info[pid]
+    ib, ip = facts.issuer_of(rb), facts.issuer_of(rp)
+    bits = []
+    if ib and ip and ib.casefold() == ip.casefold():
+        bits.append(f"тот же эмитент {ib}")
+    if rb["role"] == rp["role"] == "index_fund" and rb["index_id"] == rp["index_id"]:
+        bits.append(f"оба фонда повторяют индекс {rb['index_id']}")
+    if w := inside(u, pid, buy):
+        bits.append(f"внутри фонда {rp['ticker']} покупаемая бумага весит {p(100 * w)}")
+    if w := inside(u, buy, pid):
+        bits.append(f"внутри покупаемого фонда эта бумага весит {p(100 * w)}")
+    own = groups_of(u, ib, "ownership") & groups_of(u, ip, "ownership")
+    if own and ib.casefold() != ip.casefold():
+        bits.append(f"одна группа компаний: {', '.join(sorted(own))}")
+    if groups_of(u, ib, "state_owner") and groups_of(u, ip, "state_owner"):
+        bits.append("обе компании с госучастием")
+    fb = main_factor(u, buy)
+    if fb == main_factor(u, pid) and fb != "other":
+        bits.append(f"одна отрасль: {rules.FACTORS[fb]}")
+    pr = market.pair(m, buy, pid)
+    if pr and pr["corr"] is not None and pr["corr"] >= 0.5:
+        etf = rb["kind"] == rp["kind"] == "etf" and pr["te"] is not None
+        bits.append(
+            f"корреляция цен {pr['corr']:.2f}" + (f", расхождение {pr['te']:.0%}" if etf else "")
+        )
+    sh = market.shocks(m, buy, pid, c["w"].worst)
+    if sh and sh["corr_worst"] is not None and sh["corr_worst"] >= 0.7:
+        bits.append(f"в худшие дни рынка падали вместе {sh['both_fell_n']} из {sh['worst_n']}, "
+                    f"корреляция в шоки {sh['corr_worst']:.2f}")  # fmt: skip
+    return bits
+
+
+def top(d: dict) -> tuple[str, float]:
+    k = max(d, key=d.get) if d else None
+    return (k, d[k]) if k else ("нет", 0.0)
+
+
+def graph_text(c: dict) -> str:
+    """Текст графа связей для laya: покупка, связи с позициями, итоговые доли после покупки."""
+    u, buy, before = c["u"], c["buy"], c["before"]
+    total = sum(before.values()) + c["cash"]
+    rb, fb = u.info[buy], main_factor(u, buy)
+    lines = [f"Покупка: {rb['ticker']} ({KIND.get(rb['kind'], 'облигация')}, отрасль "
+             f"{rules.FACTORS[fb]}) на {p(100 * c['amount'] / total)} портфеля. "
+             f"В портфеле {len(before)} позиций, деньги {p(100 * c['cash'] / total)}.",
+             "Связи покупки с позициями портфеля:"]  # fmt: skip
+    for pid, val in sorted(before.items(), key=lambda kv: -kv[1]):
+        bits = links(c, pid)
+        lines.append(f"- {u.info[pid]['ticker']} ({p(100 * val / total)} портфеля): "
+                     + ("; ".join(bits) if bits else "связей нет"))  # fmt: skip
+    eb, ea = c["eb"], c["ea"]
+    (kb, vb), (ka, va) = top(facts.risk(eb)), top(facts.risk(ea))
+    (ib, vib), (ia, via) = top(eb["issuers"]), top(ea["issuers"])
+    own = facts.issuer_of(rb) or ""
+    gb, ga = (max(e["groups"].values(), default=0.0) for e in (eb, ea))
+    name = lambda k: rules.FACTORS.get(k, k)  # noqa: E731
+    lines.append(
+        f"Итог после покупки: крупнейшая отрасль {name(ka)} {p(va)} (было {name(kb)} {p(vb)}); "
+        f"крупнейший эмитент {ia} {p(via)} (было {ib} {p(vib)}); "
+        f"доля эмитента покупки {p(facts.share_of(ea['issuers'], own) if own else 0)} "
+        f"(было {p(facts.share_of(eb['issuers'], own) if own else 0)}); "
+        f"крупнейшая группа компаний {p(ga)} (было {p(gb)})."
+    )
+    return "\n".join(lines)
+
+
+def decide(rules_verdict: str, fired: set, j: Judgement | None) -> tuple[str, str]:
+    """(вердикт, echelon) по схеме контроля: решение laya проходит, только если уверена
+    и у вердикта есть подтверждающий факт кода; для neutral подтверждение не нужно."""
+    if j is None:
+        return rules_verdict, "rules"
+    if j.route != "auto":
+        return rules_verdict, "laya_review"
+    if j.verdict == "neutral":
+        return "neutral", "laya"
+    if j.verdict == "positive":
+        supported = [v for v in POSITIVE if v in fired]
+    else:
+        supported = [j.verdict] if j.verdict in fired else []
+    return (supported[0], "laya") if supported else (rules_verdict, "laya_unsupported")

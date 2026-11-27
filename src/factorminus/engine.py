@@ -7,7 +7,7 @@ from typing import NamedTuple
 
 import httpx
 
-from . import db, labeler, market, profiles, rules, synth, texts
+from . import db, judge, labeler, market, profiles, rules, synth, texts
 from .facts import RULES, issuer_of
 from .contract import VerdictRequest, VerdictResponse
 from .mcp import McpError
@@ -41,8 +41,8 @@ def load_world(conn, synth_flag: bool, market_id: str) -> World:
 class Engine:
     """Создаётся один раз: ряды, профили, составы, группы и метки laya в памяти."""
 
-    def __init__(self, conn, mcp=None, online=None):
-        self.mcp, self.online = mcp, online
+    def __init__(self, conn, mcp=None, online=None, judge=None):
+        self.mcp, self.online, self.judge = mcp, online, judge  # judge=None — решают правила
         self.indexes = {r[0] for r in conn.execute("SELECT id FROM instruments WHERE kind='index'")}
         self.worlds = {}
         for flag, index_id in ((True, "SYNIDX"), (False, "IMOEX")):
@@ -80,7 +80,7 @@ class Engine:
                 return simple("unavailable", "unavailable")
             u, laya_used = found
             extra = {"preliminary", "description_based"}
-        return assemble(context(w._replace(u=u), req, positions), extra, laya_used)
+        return assemble(context(w._replace(u=u), req, positions), extra, laya_used, self.judge)
 
     def preliminary(self, iid: str, u: profiles.Universe):
         """Бумаги нет в базе: карточка, актив и бренд из MCP. None — MCP недоступен."""
@@ -140,7 +140,7 @@ def context(w: World, req: VerdictRequest, before: dict) -> dict:
     cash_after = max(0.0, cash - amount)  # денег не хватило — считаем, что портфель пополнили
     eb, ea = profiles.exposures(w.u, before, cash), profiles.exposures(w.u, after, cash_after)
     return {"w": w, "u": w.u, "m": w.m, "buy": iid, "row": w.u.info[iid], "before": before,
-            "after": after, "total_a": sum(after.values()) + cash_after, "eb": eb, "ea": ea, "div_b": diversity(w.m, eb, before),
+            "after": after, "cash": cash, "amount": amount, "total_a": sum(after.values()) + cash_after, "eb": eb, "ea": ea, "div_b": diversity(w.m, eb, before),
             "div_a": diversity(w.m, ea, after),
             "corr": market.portfolio_corr(w.m, before, iid) if before else None}  # fmt: skip
 
@@ -150,13 +150,19 @@ def diversity(m, e: dict, positions: dict) -> dict:
     return {**d, "prices": market.equivalent(m, positions)[0] if positions else None}
 
 
-def assemble(c: dict, flags: set, laya_used: bool) -> VerdictResponse:
+def assemble(c: dict, flags: set, laya_used: bool, judge_=None) -> VerdictResponse:
     found = []
     for rule in RULES:
         out = rule(c)
         found += out if isinstance(out, list) else [out] if out else []
     fired = sorted((f for f in found if f.verdict), key=lambda f: PRIORITY.index(f.verdict))
-    verdict = fired[0].verdict if fired else "neutral"
+    j = judge_.judge(judge.graph_text(c)) if judge_ else None
+    verdict, echelon = judge.decide(
+        fired[0].verdict if fired else "neutral", {f.verdict for f in fired}, j
+    )
+    fired.sort(
+        key=lambda f: (f.verdict != verdict, PRIORITY.index(f.verdict))
+    )  # факты вердикта — первыми
     shown = [f.text for f in fired + [f for f in found if not f.verdict] if f.text]
     close = [f.text for f in found if f.rule == "close_fund"]
     severity = SEVERITY.get(verdict, "info" if close else "none")
@@ -167,8 +173,6 @@ def assemble(c: dict, flags: set, laya_used: bool) -> VerdictResponse:
     else:
         headline, facts = shown[0], shown[1 : rules.MAX_FACTS]
     flags = flags | {f.flag for f in found if f.flag} | flags_of(c, verdict)
-    source = c["u"].profiles[c["buy"]][1]
-    echelon = "laya" if source == "laya" or any(f.laya for f in fired) else "rules"
     eb, ea = c["eb"], c["ea"]
     return VerdictResponse(
         verdict=verdict, severity=severity, headline=headline, facts=facts,
@@ -179,7 +183,7 @@ def assemble(c: dict, flags: set, laya_used: bool) -> VerdictResponse:
         diversification={"before": rounded(c["div_b"]), "after": rounded(c["div_a"])},
         flags=sorted(flags), data_as_of=as_of(c),
         trace={"echelon": echelon, "rules_fired": list(dict.fromkeys(f.rule for f in found)),
-               "laya_used": laya_used, "latency_ms": 0},
+               "laya_used": laya_used or j is not None, "latency_ms": 0},
     )  # fmt: skip
 
 
