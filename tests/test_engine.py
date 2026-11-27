@@ -138,3 +138,20 @@ def test_fund_without_composition_flags_issuer_verdicts(engine):
 def test_fallback_profile_in_portfolio_is_low_confidence(engine):
     resp = ask(engine, {"SYN_CAPF": 300_000}, "SYN_OIL1", cash=300_000)
     assert "low_confidence" in resp.flags
+
+
+def test_hidden_duplicate_does_not_raise_issuer_diversity(engine):
+    """Фонд без состава — не новый эмитент: иначе покупка скрытого дубля «улучшает» диверсификацию."""
+    d = ask(engine, {"SYN_IDXA": 800_000}, "SYN_CAPF", cash=200_000).diversification
+    assert d["after"].issuers <= d["before"].issuers
+
+
+def test_neutral_with_close_fund_says_so_in_headline(engine):
+    resp = ask(engine, {"SYN_IDXA": 900_000}, "SYN_DIVF", cash=100_000)
+    assert resp.verdict == "neutral" and resp.severity == "info"
+    assert "близок" in resp.headline and resp.headline not in resp.facts
+
+
+def test_same_issuer_pair_gives_no_shock_fact(engine):
+    resp = ask(engine, {"SYN_SBER": 300_000, "SYN_GOLD": 300_000}, "SYN_SBERP", cash=400_000)
+    assert "same_issuer" in resp.trace.rules_fired and "shock_cofall" not in resp.trace.rules_fired

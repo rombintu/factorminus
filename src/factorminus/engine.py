@@ -158,7 +158,11 @@ def assemble(c: dict, flags: set, laya_used: bool) -> VerdictResponse:
     fired = sorted((f for f in found if f.verdict), key=lambda f: PRIORITY.index(f.verdict))
     verdict = fired[0].verdict if fired else "neutral"
     shown = [f.text for f in fired + [f for f in found if not f.verdict] if f.text]
-    if verdict == "neutral":
+    close = [f.text for f in found if f.rule == "close_fund"]
+    severity = SEVERITY.get(verdict, "info" if close else "none")
+    if verdict == "neutral" and close:  # заголовок не спорит с фактом о близком фонде
+        headline, facts = close[0], [t for t in shown if t != close[0]][: rules.MAX_FACTS - 1]
+    elif verdict == "neutral":
         headline, facts = texts.T["neutral"], shown[: rules.MAX_FACTS - 1]
     else:
         headline, facts = shown[0], shown[1 : rules.MAX_FACTS]
@@ -167,7 +171,7 @@ def assemble(c: dict, flags: set, laya_used: bool) -> VerdictResponse:
     echelon = "laya" if source == "laya" or any(f.laya for f in fired) else "rules"
     eb, ea = c["eb"], c["ea"]
     return VerdictResponse(
-        verdict=verdict, severity=SEVERITY.get(verdict, "none"), headline=headline, facts=facts,
+        verdict=verdict, severity=severity, headline=headline, facts=facts,
         overlaps=[f.overlap for f in found if f.overlap],
         factors_before=percents(eb["factors"], True), factors_after=percents(ea["factors"], True),
         issuers_before=percents(eb["issuers"]), issuers_after=percents(ea["issuers"]),

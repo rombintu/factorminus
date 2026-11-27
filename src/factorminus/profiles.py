@@ -142,7 +142,11 @@ def diversity(e: dict) -> dict:
     """1 / Σ доля² по факторам и по эмитентам; деньги и «прочее» в факторах не входят."""
     # «прочее» — неизвестный риск, а не отдельный фактор: иначе неразмеченный фонд «разносит» риск
     factors = [v for k, v in e["factors"].items() if k not in rules.NOT_RISK]
-    issuers = [*e["issuers"].values(), *e["spread"].values()]
+    # Фонд без состава — не отдельный эмитент: иначе покупка скрытого дубля «разносит» риск.
+    issuers = [
+        *e["issuers"].values(),
+        *(v for k, v in e["spread"].items() if k not in e["unknown"]),
+    ]
     return {"factors": inverse_hhi(factors), "issuers": inverse_hhi(issuers)}
 
 
