@@ -145,3 +145,14 @@ def test_ingest_exit_code(monkeypatch, capsys, no_network, loaded, code):
     monkeypatch.setattr(cli.ingest, "run", lambda *a, **kw: summary)
     assert cli.main(["ingest", "--only", "SBER_TQBR"]) == code
     assert "GONE_TQBR: нет" in capsys.readouterr().out
+
+
+def test_judge_without_laya_is_one_line(monkeypatch, capsys, no_network):
+    monkeypatch.setattr(cli.labeler, "laya_installed", lambda: False)
+    assert cli.main(["judge", "train"]) == 1
+    assert capsys.readouterr().out.strip() == "установите: uv sync --extra ml"
+
+
+def test_demo_says_when_judge_is_off(capsys, no_network):
+    assert cli.main(["demo"]) == 0  # голов в пустой папке теста нет
+    assert "вердикт по правилам" in capsys.readouterr().err

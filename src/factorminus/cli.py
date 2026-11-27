@@ -12,7 +12,7 @@ from pathlib import Path
 
 import httpx
 
-from . import config, db, ingest, iss, labeler, market, profiles, synth, texts
+from . import config, db, ingest, iss, judge, judge_train, labeler, market, profiles, synth, texts
 from .contract import VerdictRequest
 from .engine import Engine, load_world, run_case
 from .mcp import ALLOWED, Mcp, McpError
@@ -51,7 +51,24 @@ def make_engine(conn, synth_flag: bool) -> Engine:
     mcp = synth.OfflineMcp() if synth_flag else None
     if not synth_flag and config.get("TINVEST_TOKEN"):
         mcp = Mcp(config.token(), config.mcp_url())
-    return Engine(conn, mcp=mcp, online=labeler.LayaLabeler() if labeler.laya_installed() else None)
+    online = labeler.LayaLabeler() if labeler.laya_installed() else None
+    if not judge.available():
+        print(
+            "ИИ-судья не подключён (uv sync --extra ml, fm judge train): вердикт по правилам",
+            file=sys.stderr,
+        )
+    return Engine(
+        conn, mcp=mcp, online=online, judge=judge.LayaJudge() if judge.available() else None
+    )
+
+
+def cmd_judge(args) -> int:
+    if not labeler.laya_installed():
+        print("установите: uv sync --extra ml")
+        return 1
+    run = judge_train.train if args.action == "train" else judge_train.evaluate
+    run(config.db_path(), Path(args.out))
+    return 0
 
 
 def request(portfolio: dict, cash: float, buy: str, amount: float) -> VerdictRequest:
@@ -324,6 +341,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--set", choices=["control", "labeled", "all"], default="all")
     p.add_argument("--cases", default="tests/cases.toml")
     add("label", cmd_label, "разметить описания через laya (uv sync --extra ml)")
+    p = add("judge", cmd_judge, "ИИ-судья: обучить головы laya или оценить на контроле")
+    p.add_argument("action", choices=["train", "eval"])
+    p.add_argument("--out", default=str(judge.HEADS), help="папка голов")
     p = add("explain", cmd_explain, "все связи бумаги по слоям")
     p.add_argument("id")
     p = add("audit", cmd_audit, "сводка по вселенной: что не определилось и почему")
