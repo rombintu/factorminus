@@ -313,7 +313,8 @@ def evaluate(real_db: Path, heads: Path, controls=CONTROLS, log=print) -> dict:
     rows = [r for r in hand + demo if "*" not in r["want"]]
     for f in files:
         sfx = "_v1" if "v1" in f.name else ""
-        rows += [{**r, "set": r["set"] + sfx} for r in json.loads(f.read_text())]
+        rows += [{**r, "set": r["set"] + sfx} for r in json.loads(f.read_text()) if r["set"] not in ("hand", "demo")]  # fmt: skip
+        # эталон и демо в старом файле — с прежними метками; берутся из нынешних toml выше
     spy = Spy(judge.LayaJudge(heads))
     spy.judge(rows[0]["text"])  # загрузка модели — вне замера времени
     times = []
