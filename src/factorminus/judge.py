@@ -25,6 +25,7 @@ QUESTIONS = {
     }
 }
 POSITIVE = ("reduces_skew", "adds_factor")  # «positive» у laya; порядок — приоритет правил
+WARNINGS = {"duplicate", "increases_concentration", "increases_skew"}
 KIND = {"etf": "фонд", "share": "акция"}
 
 
@@ -163,11 +164,14 @@ def graph_text(c: dict) -> str:
 
 def decide(rules_verdict: str, fired: set, j: Judgement | None) -> tuple[str, str]:
     """(вердикт, echelon) по схеме контроля: решение laya проходит, только если уверена
-    и у вердикта есть подтверждающий факт кода; для neutral подтверждение не нужно."""
+    и у вердикта есть подтверждающий факт кода; для neutral подтверждение не нужно.
+    Сработавшее предупреждение laya не может понизить до neutral или positive."""
     if j is None:
         return rules_verdict, "rules"
     if j.route != "auto":
         return rules_verdict, "laya_review"
+    if j.verdict not in WARNINGS and fired & WARNINGS:
+        return rules_verdict, "laya_unsupported"
     if j.verdict == "neutral":
         return "neutral", "laya"
     if j.verdict == "positive":

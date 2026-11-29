@@ -17,7 +17,8 @@ def engine_with(verdict, route="auto"):
         ("duplicate", "auto", "duplicate", "laya"),  # уверена, есть подтверждающий факт
         ("neutral", "review", "duplicate", "laya_review"),  # не уверена — решают правила
         ("increases_skew", "auto", "duplicate", "laya_unsupported"),  # факта нет — правила
-        ("neutral", "auto", "neutral", "laya"),  # для neutral подтверждение не нужно
+        ("neutral", "auto", "duplicate", "laya_unsupported"),  # предупреждение не понижается
+        ("positive", "auto", "duplicate", "laya_unsupported"),
     ],
 )
 def test_judge_control_on_duplicate_case(said, route, want, echelon):
@@ -122,3 +123,21 @@ def test_judge_not_asked_for_paper_outside_base():
         cash=100_000,
     )
     assert "preliminary" in resp.flags and fake.texts == [] and resp.trace.echelon == "rules"
+
+
+def test_neutral_needs_no_support_when_no_warning_fired():
+    """Без факта-предупреждения laya свободно выбирает neutral вместо positive."""
+    oil = {"SYN_OIL1": 200_000, "SYN_SBER": 200_000, "SYN_MET": 200_000}
+    resp = ask(engine_with("neutral"), oil, "SYN_MONEY", cash=300_000)
+    assert (resp.verdict, resp.trace.echelon) == ("neutral", "laya")
+
+
+def test_warnings_switch_between_each_other_with_support():
+    """Между предупреждениями laya выбирает, если у выбранного есть факт (R3 и R5 при C07)."""
+    resp = ask(
+        engine_with("increases_concentration"),
+        {"SYN_IDXA": 600_000, "SYN_SBER": 100_000},
+        "SYN_SBER",
+        cash=300_000,
+    )
+    assert (resp.verdict, resp.trace.echelon) == ("increases_concentration", "laya")

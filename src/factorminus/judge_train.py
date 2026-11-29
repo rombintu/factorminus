@@ -200,12 +200,8 @@ def evaluate(real_db: Path, heads: Path, log=print) -> dict:
         t = time.perf_counter()
         resp = e.verdict(request(r["pos"], r["cash"], r["buy"], r["amount"]))
         times.append((time.perf_counter() - t) * 1000)
-        r.update(
-            laya=spy.last.verdict,
-            route=spy.last.route,
-            system=cls(resp.verdict),
-            echelon=resp.trace.echelon,
-        )
+        r.update(laya=spy.last.verdict, route=spy.last.route, system=cls(resp.verdict), echelon=resp.trace.echelon,
+                 downgrade=spy.last.route == "auto" and spy.last.verdict not in judge.WARNINGS and r["cls"] in judge.WARNINGS)  # fmt: skip
     spy.inner.agent.load_calibration(
         str(heads / "band090")
     )  # порог 0,90: ответы те же, меняется route
@@ -231,10 +227,10 @@ def metrics(part: list) -> dict:
          "echelon_laya": share(part, lambda r: r["echelon"] == "laya")}  # fmt: skip
     for band, key in zip(BANDS, ("route", "route090")):
         auto = [r for r in part if r[key] == "auto"]
-        m[band] = {
-            "auto": len(auto) / len(part),
-            "auto_ok": share(auto, lambda r: r["laya"] in r["want"]),
-        }
+        m[band] = {"auto": len(auto) / len(part), "auto_ok": share(auto, lambda r: r["laya"] in r["want"])}  # fmt: skip
+    m["downgrade"] = [
+        f"{r['buy']}: правила {r['cls']}, laya {r['laya']}" for r in part if r["downgrade"]
+    ]
     return m
 
 
@@ -255,4 +251,10 @@ def report(out: dict, demo: list, log) -> None:
     for r in demo:
         log(f"  {'✓' if r['system'] in r['want'] else '✗'} {r['id']}: система {r['system']} ({r['echelon']}), "
             f"laya {r['laya']} ({r['route']}), ожидалось {'/'.join(r['want'])}")  # fmt: skip
+    log("попытки laya уверенно понизить предупреждение (решили правила):")
+    for s, m in out["sets"].items():
+        log(
+            f"  {s:<11} {len(m['downgrade'])} из {m['n']}"
+            + "".join(f"\n      {x}" for x in m["downgrade"][:3])
+        )
     log(f"время вердикта с laya: p50 {out['p50']:.0f} мс, p95 {out['p95']:.0f} мс")
