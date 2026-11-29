@@ -14,6 +14,7 @@ class Fact(NamedTuple):
     text: str
     overlap: dict | None = None
     flag: str | None = None
+    gray: str | None = None  # пограничный факт: предупреждение, до которого laya может поднять
 
 
 def tick(c, iid: str) -> str:
@@ -80,6 +81,7 @@ def hidden_duplicate(c):
         by_text = te <= R.DUP_TE_MAX and score is not None and score >= R.DUP_SCORE
         dup = not blocked and (te <= R.DUP_TE or by_text)
         kind = "hidden_duplicate" if dup else "close_fund"
+        gray = None if dup or not R.DUP_TE < te <= R.DUP_TE_MAX else "duplicate"  # серая зона G1
         mine = {"hidden_duplicate": "ваш", "close_fund": "вашему"}[kind]
         # Цифры — того фонда, что назван: чужой фонд на тот же индекс называется явно.
         held = (
@@ -91,7 +93,7 @@ def hidden_duplicate(c):
             kind, buy=tick(c, c["buy"]), fund=held, corr=num(p["corr"]), te=pct(100 * te, 0)
         )
         out.append(Fact(kind, "duplicate" if dup else None, text, overlap(c, f, kind),
-                        flag="low_confidence" if unsure else None))  # fmt: skip
+                        flag="low_confidence" if unsure else None, gray=gray))  # fmt: skip
     return out
 
 
@@ -192,6 +194,18 @@ def skew_up(c):
     return Fact("skew_up", "increases_skew", text)
 
 
+def skew_gray(c):
+    """Серая зона G2: крупнейший фактор ≥ 50% до покупки и после, рост от 1 до 3 п.п."""
+    after, was = risk(c["ea"]), risk(c["eb"])
+    top = max(was, key=was.get, default=None)
+    if top is None or was[top] < R.GRAY_SKEW_MIN or max(after, key=after.get, default=None) != top:
+        return None
+    if not R.GRAY_SKEW_STEP <= after[top] - was[top] < R.SKEW_STEP:
+        return None
+    text = render("skew_up", factor=factor(top, True), before=pct(was[top]), after=pct(after[top]))
+    return Fact("skew_gray", None, text, gray="increases_skew")
+
+
 def skew_down(c):
     """R8: крупнейший фактор снизился на 3 п.п. и больше, бумага не ходит с портфелем."""
     before = risk(c["eb"])
@@ -284,4 +298,4 @@ def state_share(c):
 
 # Порядок важен: сначала правила с вердиктом, затем факты по убыванию важности.
 RULES = [same_index, hidden_duplicate, same_instrument, same_issuer, lookthrough, group, skew_up,
-         skew_down, new_factor, shock_cofall, diversification, rate_cluster, state_share]  # fmt: skip
+         skew_gray, skew_down, new_factor, shock_cofall, diversification, rate_cluster, state_share]  # fmt: skip

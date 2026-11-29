@@ -5,7 +5,6 @@ import contextlib
 import json
 import sqlite3
 import sys
-import time
 import tomllib
 from collections import Counter
 from pathlib import Path
@@ -14,7 +13,7 @@ import httpx
 
 from . import config, db, ingest, iss, judge, judge_train, labeler, market, profiles, synth, texts
 from .contract import VerdictRequest
-from .engine import Engine, load_world, run_case
+from .engine import Engine, expected, load_world, run_case
 from .mcp import ALLOWED, Mcp, McpError
 
 DEMO = Path(__file__).with_name("demo.toml")
@@ -51,19 +50,16 @@ def make_engine(conn, synth_flag: bool) -> Engine:
     mcp = synth.OfflineMcp() if synth_flag else None
     if not synth_flag and config.get("TINVEST_TOKEN"):
         mcp = Mcp(config.token(), config.mcp_url())
-    online = labeler.LayaLabeler() if labeler.laya_installed() else None
     if not judge.available():
         print(
             "ИИ-судья не подключён (uv sync --extra ml, fm judge train): вердикт по правилам",
             file=sys.stderr,
         )
-    return Engine(
-        conn, mcp=mcp, online=online, judge=judge.LayaJudge() if judge.available() else None
-    )
+    return Engine(conn, mcp=mcp, judge=judge.LayaJudge() if judge.available() else None)
 
 
 def cmd_judge(args) -> int:
-    if not labeler.laya_installed():
+    if not judge.installed():
         print("установите: uv sync --extra ml")
         return 1
     run = judge_train.train if args.action == "train" else judge_train.evaluate
@@ -99,6 +95,7 @@ def cmd_demo(args) -> int:
             portfolio, cash = dict(d["portfolio"]), d["cash"]
             print(f"\n== {d['name']}")
             for (buy, amount), want in zip(d["steps"], d["expect"]):
+                want = expected(want, engine.judge is not None)
                 resp = engine.verdict(judge_train.request(portfolio, cash, buy, amount))
                 print(plaque(resp, buy, amount))
                 if want != "*" and resp.verdict not in ([want] if isinstance(want, str) else want):
@@ -133,7 +130,7 @@ def cmd_eval(args) -> int:
     matrix, total, missed, times = Counter(), Counter(), Counter(), []
     for case in cases:
         resp, problems = run_case(engine, case)
-        want = case.get("verdict", "*")
+        want = case.get("rules_verdict", case.get("verdict", "*"))
         matrix[("/".join(want) if isinstance(want, list) else want, resp.verdict)] += 1
         total[case["set"]] += 1
         times.append(resp.trace.latency_ms)
@@ -152,18 +149,6 @@ def cmd_eval(args) -> int:
         f"время вердикта: p50 {times[len(times) // 2]} мс, p95 {times[int(len(times) * 0.95)]} мс"
     )
     return 1 if missed["control"] or missed["labeled"] > 1 else 0
-
-
-def cmd_label(args) -> int:
-    if not labeler.laya_installed():
-        print("установите: uv sync --extra ml")
-        return 1
-    started = time.monotonic()
-    with contextlib.closing(open_db()) as conn:
-        counts = labeler.label_all(conn, labeler.LayaLabeler(), synth=False)
-    print(f"laya: профили {counts['factor']}, пары фондов {counts['duplicate']}, "
-          f"время {time.monotonic() - started:.1f} с")  # fmt: skip
-    return 0
 
 
 def world(conn, synth_flag: bool):
@@ -334,7 +319,6 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("eval", cmd_eval, "прогнать эталонные кейсы на синтетике")
     p.add_argument("--set", choices=["control", "labeled", "all"], default="all")
     p.add_argument("--cases", default="tests/cases.toml")
-    add("label", cmd_label, "разметить описания через laya (uv sync --extra ml)")
     p = add("judge", cmd_judge, "ИИ-судья: обучить головы laya или оценить на контроле")
     p.add_argument("action", choices=["train", "eval"])
     p.add_argument("--out", default=str(judge.HEADS), help="папка голов")

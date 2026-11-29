@@ -2,7 +2,7 @@ import pytest
 from test_engine import ask, synth_conn
 
 from factorminus import judge, synth
-from factorminus.engine import Engine
+from factorminus.engine import PRIORITY, Engine
 
 OIL = {f"SYN_OIL{i}": 120_000 for i in range(1, 5)}
 
@@ -14,16 +14,98 @@ def engine_with(verdict, route="auto"):
 @pytest.mark.parametrize(
     "said, route, want, echelon",
     [
-        ("duplicate", "auto", "duplicate", "laya"),  # уверена, есть подтверждающий факт
-        ("neutral", "review", "duplicate", "laya_review"),  # не уверена — решают правила
+        ("duplicate", "auto", "duplicate", "laya"),  # есть подтверждающий факт
+        ("duplicate", "review", "duplicate", "laya"),  # уверенность вне серой зоны не условие
         ("increases_skew", "auto", "duplicate", "laya_unsupported"),  # факта нет — правила
-        ("neutral", "auto", "duplicate", "laya_unsupported"),  # предупреждение не понижается
+        ("neutral", "review", "duplicate", "laya_unsupported"),  # предупреждение не понижается
         ("positive", "auto", "duplicate", "laya_unsupported"),
     ],
 )
 def test_judge_control_on_duplicate_case(said, route, want, echelon):
     resp = ask(engine_with(said, route), {"SYN_IDXA": 900_000}, "SYN_IDXB", cash=100_000)
     assert (resp.verdict, resp.trace.echelon, resp.trace.laya_used) == (want, echelon, True)
+    assert resp.trace.route == route
+
+
+J = judge.Judgement
+
+
+@pytest.mark.parametrize(
+    "said, fired, gray, want",
+    [
+        ("increases_skew", {"increases_skew", "duplicate"}, set(), ("increases_skew", "laya")),
+        ("increases_skew", {"duplicate"}, set(), ("duplicate", "laya_unsupported")),
+        ("positive", {"reduces_skew", "adds_factor"}, set(), ("reduces_skew", "laya")),
+        ("positive", {"adds_factor"}, set(), ("adds_factor", "laya")),
+        ("positive", set(), set(), ("neutral", "laya_unsupported")),
+        ("positive", {"adds_factor", "duplicate"}, set(), ("duplicate", "laya_unsupported")),
+        ("neutral", {"adds_factor"}, set(), ("neutral", "laya")),
+        (
+            "neutral",
+            {"increases_concentration"},
+            set(),
+            ("increases_concentration", "laya_unsupported"),
+        ),
+        ("duplicate", set(), {"duplicate"}, ("duplicate", "laya")),  # G1, уверена
+        ("increases_skew", set(), {"increases_skew"}, ("increases_skew", "laya")),  # G2
+        ("duplicate", set(), {"increases_skew"}, ("neutral", "laya_unsupported")),  # чужая зона
+        ("neutral", set(), {"duplicate"}, ("neutral", "laya")),
+    ],
+)
+def test_decide_table(said, fired, gray, want):
+    """Строки таблицы 1а; route review не меняет итог вне серой зоны."""
+    first = next((v for v in PRIORITY if v in fired), "neutral")
+    for route in ("auto", "review") if not gray else ("auto",):
+        assert judge.decide(first, fired, gray, J(said, {}, route)) == want
+
+
+def test_decide_gray_unsure_and_without_judge():
+    assert judge.decide("neutral", set(), {"duplicate"}, J("duplicate", {}, "review")) == (
+        "neutral",
+        "laya_review",
+    )
+    assert judge.decide("neutral", set(), {"duplicate"}, None) == ("neutral", "rules")
+
+
+C03 = ({f"SYN_OIL{i}": 120_000 for i in range(1, 5)} | {"SYN_SBER": 300_000}, "SYN_OIL5", 220_000)
+
+
+@pytest.mark.parametrize(
+    "judge_, want, severity, echelon",
+    [
+        (None, "neutral", "info", "rules"),
+        (judge.FakeJudge("increases_skew"), "increases_skew", "warning", "laya"),
+        (judge.FakeJudge("increases_skew", "review"), "neutral", "info", "laya_review"),
+        (judge.FakeJudge("neutral"), "neutral", "info", "laya"),
+    ],
+)
+def test_gray_g2_c03(judge_, want, severity, echelon):
+    """G2: нефть 61,5% → 63,9% вложенных — правила молчат, решает только уверенная laya."""
+    pos, buy, cash = C03
+    resp = ask(Engine(synth_conn(), judge=judge_), pos, buy, cash=cash, amount=50_000)
+    assert (resp.verdict, resp.severity, resp.trace.echelon) == (want, severity, echelon)
+    assert "skew_gray" in resp.trace.rules_fired
+    assert resp.headline == "Нефть и газ: 61,5% → 63,9% вложенных средств"
+
+
+def test_gray_g1_close_fund_raised_only_by_sure_judge():
+    pos, buy = {"SYN_IDXA": 900_000}, "SYN_DIVF"
+    sure = ask(engine_with("duplicate"), pos, buy, cash=100_000)
+    unsure = ask(engine_with("duplicate", "review"), pos, buy, cash=100_000)
+    assert (sure.verdict, sure.trace.echelon) == ("duplicate", "laya")
+    assert sure.headline.startswith("Фонд SYN_DIVF близок к")
+    assert (unsure.verdict, unsure.severity, unsure.trace.echelon) == (
+        "neutral",
+        "info",
+        "laya_review",
+    )
+
+
+def test_g2_not_fired_below_half_or_on_regular_r7():
+    l01 = {"SYN_OIL1": 100_000, "SYN_OIL2": 100_000, "SYN_OIL3": 70_000, "SYN_OIL4": 70_000,
+           "SYN_SBER": 150_000, "SYN_MET": 150_000, "SYN_TECH": 150_000}  # fmt: skip
+    resp = ask(Engine(synth_conn()), l01, "SYN_OIL5", cash=210_000, amount=50_000)
+    assert "skew_up" in resp.trace.rules_fired and "skew_gray" not in resp.trace.rules_fired
 
 
 @pytest.mark.parametrize(

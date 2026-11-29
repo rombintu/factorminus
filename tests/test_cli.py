@@ -48,12 +48,6 @@ def test_eval_control_set(capsys, no_network):
     assert "10 из 10" in out and "p95" in out
 
 
-def test_label_without_laya_is_one_line(monkeypatch, capsys, no_network):
-    monkeypatch.setattr(cli.labeler, "laya_installed", lambda: False)
-    assert cli.main(["label"]) == 1
-    assert capsys.readouterr().out.strip() == "установите: uv sync --extra ml"
-
-
 def test_explain_and_audit_on_synth(capsys, no_network):
     assert cli.main(["synth"]) == 0
     assert cli.main(["explain", "SYN_IDXA"]) == 0
@@ -148,7 +142,7 @@ def test_ingest_exit_code(monkeypatch, capsys, no_network, loaded, code):
 
 
 def test_judge_without_laya_is_one_line(monkeypatch, capsys, no_network):
-    monkeypatch.setattr(cli.labeler, "laya_installed", lambda: False)
+    monkeypatch.setattr(cli.judge, "installed", lambda: False)
     assert cli.main(["judge", "train"]) == 1
     assert capsys.readouterr().out.strip() == "установите: uv sync --extra ml"
 

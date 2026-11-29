@@ -14,7 +14,7 @@ from pathlib import Path
 
 from . import db, judge, synth
 from .contract import VerdictRequest
-from .engine import Engine
+from .engine import Engine, expected
 
 MERGE = {"reduces_skew": "positive", "adds_factor": "positive"}
 CAP_REAL = {"duplicate": 400, "increases_concentration": 450, "increases_skew": 450, "positive": 450, "neutral": 450}  # fmt: skip
@@ -104,6 +104,7 @@ def hand_and_demo(engines: dict) -> tuple[list, list, set]:
         pos, cash = dict(d["portfolio"]), d["cash"]
         forbid.add(frozenset(pos))
         for (buy, amount), want in zip(d["steps"], d["expect"]):
+            want = expected(want, True)
             if d["set"] in engines and want != "*":
                 row = {"set": "demo", "id": f"{d['name']}: {buy}", "src": d["set"], "pos": dict(pos), "cash": cash,
                        "buy": buy, "amount": amount, "want": sorted({cls(v) for v in (want if isinstance(want, list) else [want])})}  # fmt: skip

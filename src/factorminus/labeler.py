@@ -1,35 +1,14 @@
-"""Разметка описаний: laya (если установлена) и детерминированный FakeLabeler для тестов."""
+"""Разметка описаний: кэш меток в laya_labels и детерминированный FakeLabeler для синтетики и тестов.
+
+Онлайн-разметка через laya (LayaLabeler, fm label) удалена в 0.4.0: по README метки описаний
+ухудшали точность, а в памяти появлялась вторая модель. Кэш в таблице читается как раньше."""
 
 import hashlib
-import importlib.util
 import itertools
 import json
 from datetime import UTC, datetime
 
 from . import profiles, rules
-
-DUPLICATE = {
-    "type": "score",
-    "instructions": "Насколько покупаемая бумага дублирует по факторам позицию в портфеле инвестора?",
-    "criteria": ["разные активы", "частичное пересечение", "практически один и тот же актив"],
-}
-FACTOR_HINTS = {
-    "oil_gas": "нефть и газ: добыча, переработка, транспорт нефти и газа",
-    "finance": "банки, страхование, биржа, финансовые услуги",
-    "materials": "металлы, горная добыча, удобрения, лес и сырьё",
-    "tech": "технологии: интернет, софт, IT-сервисы",
-    "consumer": "розничная торговля, продукты, потребительские товары",
-    "telecom": "связь и телеком-операторы",
-    "utilities": "электроэнергетика и сети",
-    "real_estate": "девелопмент и недвижимость",
-    "industrials": "промышленность, транспорт, авиация, логистика",
-    "health_care": "медицина и фармацевтика",
-    "gold": "золото и драгоценные металлы",
-    "rate": "облигации, доход зависит от процентной ставки",
-    "cash_like": "денежный рынок, РЕПО, деньги",
-    "other": "смешанный набор разных активов или неясно",
-}
-MIN_PROBABILITY = 0.15  # меньшие вероятности laya — шум, в профиль не идут
 
 
 class FakeLabeler:
@@ -48,43 +27,6 @@ class FakeLabeler:
     def factor_profile(self, text: str):
         found = sorted({f for k, f in self.KEYWORDS.items() if k in text.lower()})
         return ({f: 1 / len(found) for f in found}, 0.9) if found else None
-
-
-class LayaLabeler:
-    """laya импортируется лениво; Router() без preload: с preload=True — OOM в Docker на 4 ГБ."""
-
-    model = "laya"
-
-    def __init__(self):
-        self._router = None
-
-    def predict(self, state: dict, question: dict) -> dict:
-        if self._router is None:
-            from laya import Router
-
-            self._router = Router()
-        res = self._router.predict(state, {"q": question})
-        self.model = res.get("routing", {}).get("model", "laya")
-        return res["answers"]["q"]
-
-    def duplicate_score(self, a: str, b: str) -> float:
-        return float(self.predict({"portfolio_holding": a, "buying": b}, DUPLICATE)["score"]) / 2
-
-    def factor_profile(self, text: str):
-        question = {"type": "choice", "criteria": FACTOR_HINTS,
-                    "instructions": "К какому фактору риска относится бумага?"}  # fmt: skip
-        probs = self.predict({"instrument": text}, question).get("probabilities") or {}
-        if isinstance(probs, list):
-            probs = dict(zip(FACTOR_HINTS, probs))
-        kept = {k: float(p) for k, p in probs.items() if float(p) >= MIN_PROBABILITY}
-        if not kept:
-            return None
-        total = sum(kept.values())
-        return {k: p / total for k, p in kept.items()}, max(kept.values())
-
-
-def laya_installed() -> bool:
-    return importlib.util.find_spec("laya") is not None
 
 
 def label_all(conn, labeler, synth: bool) -> dict:

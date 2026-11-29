@@ -76,6 +76,7 @@ class Trace(Strict):
     echelon: str
     rules_fired: list[str] = []
     laya_used: bool = False
+    route: str | None = None  # уверенность laya: auto или review; None — судьи не было
     latency_ms: float = Field(ge=0)
 
 

@@ -1,6 +1,7 @@
 # Демо-портфели: только тикеры и суммы в рублях, рыночных данных нет.
 # Шаги выполняются по очереди: купленная бумага остаётся в портфеле для следующего шага.
 # expect — ожидаемый вердикт шага (для проверки вывода); "*" — любой.
+# Серая зона: { rules = вердикт без судьи, human = метка человека — по ней судят систему с laya }.
 
 # ---------- синтетика: fm demo, без токена и сети ----------
 
@@ -17,9 +18,10 @@ name = "Перекос в нефть"
 set = "synth"
 cash = 400000
 portfolio = { SYN_OIL1 = 100000, SYN_OIL2 = 100000, SYN_OIL3 = 100000, SYN_SBER = 200000, SYN_MET = 100000 }
-steps = [["SYN_OIL5", 50000], ["SYN_GOLD", 50000]]
-# нефть от вложенных средств: 300 / 600 = 50% → 350 / 650 = 53,8% → 350 / 700 = 50%
-expect = ["increases_skew", "reduces_skew"]
+steps = [["SYN_OIL5", 50000], ["SYN_GOLD", 50000], ["SYN_OIL4", 25000]]
+# нефть от вложенных средств: 300 / 600 = 50% → 350 / 650 = 53,8% → 350 / 700 = 50% → 375 / 725 = 51,7%
+# третий шаг — серая зона G2: рост 1,7 п.п. меньше порога R7, решает laya
+expect = ["increases_skew", "reduces_skew", { rules = "neutral", human = "*" }]
 
 [[demo]]
 name = "Профи: Синтбанк напрямую и через фонд"
@@ -54,7 +56,7 @@ set = "real"
 cash = 80000
 portfolio = { TMOS_TQBR = 250000, SBER_TQBR = 120000, DIVD_TQBR = 80000, LKOH_TQBR = 60000, GMKN_TQBR = 50000, YDEX_TQBR = 50000, MGNT_TQBR = 40000, RU000A1078S8_TQCB = 50000, RU000A0JXQ44_TQCB = 40000, SU26238RMFS4_TQOB = 80000, SU26233RMFS5_TQOB = 40000, TGLD_TQBR = 60000 }
 steps = [["SBER_TQBR", 50000], ["AKME_TQBR", 50000]]
-expect = ["increases_concentration", "*"]
+expect = ["increases_concentration", { rules = "neutral", human = "*" }]  # AKME — серая зона G1
 
 [[demo]]
 name = "P1 накопитель с фондами"

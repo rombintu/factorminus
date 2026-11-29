@@ -1,5 +1,3 @@
-import pytest
-
 from factorminus import db, labeler, synth
 
 FAKE = labeler.FakeLabeler()
@@ -34,20 +32,3 @@ def test_label_all_relabels_only_changed_texts():
     stored = db.labels(conn)
     assert stored[("factor", "SYN_DIVF")]["profile"] == {"gold": 1.0}
     assert ("factor", "AKME_TQBR") not in stored  # фейковые метки не попадают на реальные бумаги
-
-
-def test_laya_missing_is_reported(monkeypatch):
-    monkeypatch.setattr(labeler.importlib.util, "find_spec", lambda name: None)
-    assert not labeler.laya_installed()
-
-
-@pytest.mark.ml
-def test_real_laya_duplicate_and_profile():
-    real = labeler.LayaLabeler()
-    twins = real.duplicate_score(
-        "Т-Капитал Индекс МосБиржи — БПИФ, повторяет индекс Московской биржи",
-        "Первая — фонд топ российских акций, повторяет индекс Московской биржи",
-    )
-    assert twins >= 0.8
-    profile, _ = real.factor_profile("Фонд на физическое золото, хранится в Швейцарии")
-    assert max(profile, key=profile.get) == "gold"

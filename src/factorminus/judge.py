@@ -62,9 +62,13 @@ class LayaJudge:
         return Judgement(a["choice"], a.get("probabilities", {}), a.get("route", "review"))
 
 
+def installed() -> bool:
+    return importlib.util.find_spec("laya") is not None
+
+
 def available(heads: Path = HEADS) -> bool:
     """laya установлена и головы обучены."""
-    return importlib.util.find_spec("laya") is not None and (Path(heads) / "manifest.json").exists()
+    return installed() and (Path(heads) / "manifest.json").exists()
 
 
 def p(x: float) -> str:
@@ -162,20 +166,25 @@ def graph_text(c: dict) -> str:
     return "\n".join(lines)
 
 
-def decide(rules_verdict: str, fired: set, j: Judgement | None) -> tuple[str, str]:
-    """(вердикт, echelon) по схеме контроля: решение laya проходит, только если уверена
-    и у вердикта есть подтверждающий факт кода; для neutral подтверждение не нужно.
-    Сработавшее предупреждение laya не может понизить до neutral или positive."""
+def decide(rules_verdict: str, fired: set, gray: set, j: Judgement | None) -> tuple[str, str]:
+    """(вердикт, echelon): laya решает, код проверяет (схема 1а ТЗ 2.6).
+
+    Ответ laya принимается при любом route, если не противоречит фактам кода: у предупреждения
+    есть свой факт, positive и neutral — без сработавших предупреждений (их laya не понижает).
+    Пограничный факт серой зоны (gray) подтверждает своё предупреждение, только если laya уверена.
+    """
     if j is None:
         return rules_verdict, "rules"
-    if j.route != "auto":
-        return rules_verdict, "laya_review"
-    if j.verdict not in WARNINGS and fired & WARNINGS:
+    v = j.verdict
+    if v in WARNINGS:
+        if v in fired:
+            return v, "laya"
+        if v in gray:
+            return (v, "laya") if j.route == "auto" else (rules_verdict, "laya_review")
         return rules_verdict, "laya_unsupported"
-    if j.verdict == "neutral":
+    if fired & WARNINGS:
+        return rules_verdict, "laya_unsupported"
+    if v == "neutral":
         return "neutral", "laya"
-    if j.verdict == "positive":
-        supported = [v for v in POSITIVE if v in fired]
-    else:
-        supported = [j.verdict] if j.verdict in fired else []
+    supported = [x for x in POSITIVE if x in fired]
     return (supported[0], "laya") if supported else (rules_verdict, "laya_unsupported")

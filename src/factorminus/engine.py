@@ -7,7 +7,7 @@ from typing import NamedTuple
 
 import httpx
 
-from . import db, judge, labeler, market, profiles, rules, synth, texts
+from . import db, judge, market, profiles, rules, synth, texts
 from .facts import RULES, issuer_of
 from .contract import VerdictRequest, VerdictResponse
 from .mcp import McpError
@@ -41,8 +41,8 @@ def load_world(conn, synth_flag: bool, market_id: str) -> World:
 class Engine:
     """Создаётся один раз: ряды, профили, составы, группы и метки laya в памяти."""
 
-    def __init__(self, conn, mcp=None, online=None, judge=None):
-        self.mcp, self.online, self.judge = mcp, online, judge  # judge=None — решают правила
+    def __init__(self, conn, mcp=None, judge=None):
+        self.mcp, self.judge = mcp, judge  # judge=None — решают правила
         self.indexes = {r[0] for r in conn.execute("SELECT id FROM instruments WHERE kind='index'")}
         self.worlds = {}
         for flag, index_id in ((True, "SYNIDX"), (False, "IMOEX")):
@@ -73,15 +73,14 @@ class Engine:
         missing = sorted(set(positions) - set(w.u.info))
         if missing:
             raise ValueError(f"бумаг портфеля нет в базе: {', '.join(missing)}")
-        u, extra, laya_used = w.u, set(), False
+        u, extra = w.u, set()
         if iid not in u.info:
-            found = self.preliminary(iid, u)
-            if found is None:
+            u = self.preliminary(iid, u)
+            if u is None:
                 return simple("unavailable", "unavailable")
-            u, laya_used = found
             extra = {"preliminary", "description_based"}
         judge_ = None if extra else self.judge  # бумаги не из базы в обучении судьи не было
-        return assemble(context(w._replace(u=u), req, positions), extra, laya_used, judge_)
+        return assemble(context(w._replace(u=u), req, positions), extra, judge_)
 
     def preliminary(self, iid: str, u: profiles.Universe):
         """Бумаги нет в базе: карточка, актив и бренд из MCP. None — MCP недоступен."""
@@ -93,14 +92,8 @@ class Engine:
             print(f"MCP недоступен для {iid}: {e}", file=sys.stderr)
             return None
         profile, source = profiles.profile(row, u.info, u.members, {}, {})
-        laya_used = False
-        if source == "fallback" and self.online and labeler.laya_installed():
-            found = self.online.factor_profile(profiles.text(row))
-            laya_used = True
-            if found:
-                profile, source = found[0], "laya"
         info, prof = {**u.info, iid: row}, {**u.profiles, iid: (profile, source)}
-        return u._replace(info=info, profiles=prof), laya_used
+        return u._replace(info=info, profiles=prof)
 
     def short_history(self, ids, synth_flag: bool) -> list[str]:
         m = self.worlds[synth_flag].m
@@ -151,7 +144,7 @@ def diversity(m, e: dict, positions: dict) -> dict:
     return {**d, "prices": market.equivalent(m, positions)[0] if positions else None}
 
 
-def assemble(c: dict, flags: set, laya_used: bool, judge_=None) -> VerdictResponse:
+def assemble(c: dict, flags: set, judge_=None) -> VerdictResponse:
     found = []
     for rule in RULES:
         out = rule(c)
@@ -164,16 +157,16 @@ def assemble(c: dict, flags: set, laya_used: bool, judge_=None) -> VerdictRespon
             f"ИИ-судья недоступен ({type(e).__name__}: {e}): вердикт по правилам", file=sys.stderr
         )
         j, judge_ = None, None
+    gray = {f.gray for f in found if f.gray}
     verdict, echelon = judge.decide(
-        fired[0].verdict if fired else "neutral", {f.verdict for f in fired}, j
+        fired[0].verdict if fired else "neutral", {f.verdict for f in fired}, gray, j
     )
-    fired.sort(
-        key=lambda f: (f.verdict != verdict, PRIORITY.index(f.verdict))
-    )  # факты вердикта — первыми
-    shown = [f.text for f in fired + [f for f in found if not f.verdict] if f.text]
-    close = [f.text for f in found if f.rule == "close_fund"]
+    # факты вердикта первыми (пограничный — за обычным), затем прочие факты с вердиктом и без
+    shown = [f.text for f in sorted(found, key=lambda f: (verdict not in (f.verdict, f.gray),
+             f.verdict is None, PRIORITY.index(f.verdict or "duplicate"))) if f.text]  # fmt: skip
+    close = [f.text for f in found if f.rule == "close_fund" or f.gray]
     severity = SEVERITY.get(verdict, "info" if close else "none")
-    if verdict == "neutral" and close:  # заголовок не спорит с фактом о близком фонде
+    if verdict == "neutral" and close:  # заголовок не спорит с пограничным фактом
         headline, facts = close[0], [t for t in shown if t != close[0]][: rules.MAX_FACTS - 1]
     elif verdict == "neutral":
         headline, facts = texts.T["neutral"], shown[: rules.MAX_FACTS - 1]
@@ -190,7 +183,8 @@ def assemble(c: dict, flags: set, laya_used: bool, judge_=None) -> VerdictRespon
         diversification={"before": rounded(c["div_b"]), "after": rounded(c["div_a"])},
         flags=sorted(flags), data_as_of=as_of(c),
         trace={"echelon": echelon, "rules_fired": list(dict.fromkeys(f.rule for f in found)),
-               "laya_used": laya_used or j is not None, "latency_ms": 0},
+               "laya_used": j is not None, "route": j.route if j else None,
+               "latency_ms": 0},
     )  # fmt: skip
 
 
@@ -237,13 +231,23 @@ def rounded(d: dict) -> dict:
     return {k: None if v is None else round(v, 1) for k, v in d.items()}
 
 
+def expected(want, judged: bool):
+    """Ожидание шага демо: в серой зоне {rules, human} — без судьи правила, с судьёй человек."""
+    return (want["human"] if judged else want["rules"]) if isinstance(want, dict) else want
+
+
 def run_case(engine: Engine, case: dict):
-    """Прогнать кейс из tests/cases.toml: (ответ, список расхождений с ожиданием)."""
+    """Прогнать кейс из tests/cases.toml: (ответ, список расхождений с ожиданием).
+    В серой зоне без судьи ожидание — rules_verdict, с судьёй — метка человека verdict."""
     positions = [{"instrument_id": i, "value_rub": v} for i, v in case["portfolio"].items()]
     req = VerdictRequest(portfolio={"positions": positions, "cash_rub": case["cash"]},
                          operation="buy", instrument_id=case["buy"], amount_rub=case["amount"])  # fmt: skip
     resp = engine.verdict(req)
-    want = case.get("verdict", "*")
+    want = (
+        case.get("verdict", "*")
+        if engine.judge
+        else case.get("rules_verdict", case.get("verdict", "*"))
+    )
     problems = []
     if want != "*" and resp.verdict not in ([want] if isinstance(want, str) else want):
         problems.append(f"вердикт {resp.verdict}, ожидался {want}")
