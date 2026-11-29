@@ -73,7 +73,7 @@ def cmd_judge(args) -> int:
 
 def plaque(resp, buy: str, amount: float) -> str:
     lines = [
-        f"{buy} на {texts.rub(amount)} → {resp.verdict} ({resp.severity})",
+        f"{buy} на {texts.rub(amount)} → {resp.verdict} ({resp.severity}; решил: {resp.trace.echelon})",
         f"  {resp.headline}",
     ]
     lines += [f"  • {f}" for f in resp.facts]
