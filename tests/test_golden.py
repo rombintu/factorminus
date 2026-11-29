@@ -139,3 +139,17 @@ def test_layer2_active_funds_with_holdings(engine, u):
         resp = ask(engine, {fund: 500_000, "SBER_TQBR": 200_000}, "SBER_TQBR")
         assert "composition_unknown" not in resp.flags and resp.data_as_of["fund_holdings"], fund
         assert any("через" in f and fund[:4] in f for f in [resp.headline, *resp.facts]), resp.facts
+
+
+def test_graph_text_uses_index_twin_for_short_history_fund(engine):
+    """AMIX: корреляция с DIVD берётся через фонд на тот же индекс, как в факте close_fund."""
+    from factorminus import judge
+
+    fake = judge.FakeJudge("neutral")
+    engine.judge = fake
+    try:
+        ask(engine, {"AMIX_TQBR": 500_000, "SBER_TQBR": 100_000}, "DIVD_TQBR", cash=100_000)
+    finally:
+        engine.judge = None
+    line = next(x for x in fake.texts[-1].splitlines() if x.startswith("- AMIX"))
+    assert "корреляция цен 0,95" in line and "пересечение составов" in line, line

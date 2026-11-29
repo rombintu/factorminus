@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from . import facts, market, profiles, rules
+from .texts import num
 
 HEADS = Path("data/judge")
 QUESTIONS = {
@@ -88,6 +89,16 @@ def inside(u, fund: str, iid: str) -> float | None:
     return u.members.get(profiles.comp_key(row), (None, {}))[1].get(iid)
 
 
+def shared(u, a: str, b: str) -> tuple[float, list] | None:
+    """Пересечение составов двух фондов: сумма min(весов) и общие бумаги по убыванию.
+    None — состав известен не у обоих."""
+    wa, wb = (u.members.get(profiles.comp_key(u.info[x]), (None, {}))[1] for x in (a, b))
+    if not wa or not wb:
+        return None
+    both = {k: min(wa[k], wb[k]) for k in wa.keys() & wb.keys() if k != profiles.INDEX_REST}
+    return sum(both.values()), sorted(both, key=lambda k: -both[k])
+
+
 def groups_of(u, issuer: str | None, kind: str) -> set:
     key = (issuer or "").casefold()
     return {
@@ -119,16 +130,20 @@ def links(c, pid: str) -> list[str]:
     fb = main_factor(u, buy)
     if fb == main_factor(u, pid) and fb != "other":
         bits.append(f"одна отрасль: {rules.FACTORS[fb]}")
-    pr = market.pair(m, buy, pid)
+    funds = rb["kind"] == rp["kind"] == "etf"
+    if funds and (sh := shared(u, buy, pid)):
+        bits.append(f"пересечение составов {p(100 * sh[0])}")
+    # фонд к фонду — лучший из фондов на тот же индекс, как в факте о близком фонде
+    pr = facts.best_pair(c, pid)[1] if funds else market.pair(m, buy, pid)
     if pr and pr["corr"] is not None and pr["corr"] >= 0.5:
-        etf = rb["kind"] == rp["kind"] == "etf" and pr["te"] is not None
+        etf = funds and pr["te"] is not None
         bits.append(
-            f"корреляция цен {pr['corr']:.2f}" + (f", расхождение {pr['te']:.0%}" if etf else "")
+            f"корреляция цен {num(pr['corr'])}" + (f", расхождение {pr['te']:.0%}" if etf else "")
         )
     sh = market.shocks(m, buy, pid, c["w"].worst)
     if sh and sh["corr_worst"] is not None and sh["corr_worst"] >= 0.7:
         bits.append(f"в худшие дни рынка падали вместе {sh['both_fell_n']} из {sh['worst_n']}, "
-                    f"корреляция в шоки {sh['corr_worst']:.2f}")  # fmt: skip
+                    f"корреляция в шоки {num(sh['corr_worst'])}")  # fmt: skip
     return bits
 
 

@@ -156,10 +156,16 @@ def test_graph_text_links():
     )
 
 
+def test_graph_text_fund_pairs():
+    """Пара фондов: пересечение составов и цифры корреляции через запятую, как на плашке."""
+    t = text({"SYN_IDXA": 900_000}, "SYN_IDXB")
+    assert "пересечение составов 100,0%; корреляция цен 1,00" in t
+    assert "корреляция цен 0,95, расхождение 3" in text({"SYN_IDXA": 900_000}, "SYN_DIVF")
+
+
 @pytest.mark.ml
 def test_trained_judge_on_hand_and_demo():
-    """Настоящая laya с головами из data/judge: вся система — 10 из 10 демо, laya одна — ≥ 85%."""
-    import json
+    """Настоящая laya с головами из data/judge: вся система — демо без ошибок, laya одна — ≥ 85%."""
     from pathlib import Path
 
     from conftest import REAL_DB
@@ -169,18 +175,60 @@ def test_trained_judge_on_hand_and_demo():
     heads = REAL_DB.parent / "judge"
     if not judge.available(heads):
         pytest.skip("нет голов: fm judge train")
-    rows = [
-        r for r in json.loads((heads / "control.json").read_text()) if r["set"] in ("hand", "demo")
-    ]
     engines, spy = judge_train.engines(Path(REAL_DB)), judge_train.Spy(judge.LayaJudge(heads))
-    for r in rows:
+    hand, demo, _ = judge_train.hand_and_demo(engines)
+    for r in [r for r in hand + demo if "*" not in r["want"]]:
         e = engines["real" if r.get("src") == "real" else "synth"]
         e.judge = spy
         resp = e.verdict(judge_train.request(r["pos"], r["cash"], r["buy"], r["amount"]))
         r.update(laya=spy.last.verdict, system=judge_train.cls(resp.verdict))
-    demo, hand = ([r for r in rows if r["set"] == s] for s in ("demo", "hand"))
+    demo, hand = ([r for r in rows if "*" not in r["want"]] for rows in (demo, hand))
     assert [r["id"] for r in demo if r["system"] not in r["want"]] == []
     assert sum(r["laya"] in r["want"] for r in hand) / len(hand) >= 0.85
+
+
+def test_labelled_keeps_rules_verdict():
+    """Самописец обучения не меняет вердикт правил ни при каком наборе фактов."""
+    from factorminus import judge_train
+
+    e = Engine(synth_conn(), mcp=synth.OfflineMcp())
+    for pos, buy in [({"SYN_IDXA": 900_000}, "SYN_IDXB"), (dict(C03[0]), "SYN_OIL5"),
+                     ({"SYN_OIL1": 200_000, "SYN_SBER": 200_000}, "SYN_MONEY")]:  # fmt: skip
+        row = judge_train.labelled(e, {"pos": pos, "cash": 220_000, "buy": buy, "amount": 50_000})
+        e.judge = None
+        rules = ask(e, pos, buy, cash=220_000).verdict
+        assert row["cls"] == judge_train.cls(rules)
+    assert row["zone"] is None and judge_train.labelled(e, {"pos": dict(C03[0]), "cash": 220_000,
+        "buy": "SYN_OIL5", "amount": 50_000})["zone"] == "G2"  # fmt: skip
+
+
+def test_split_pool_natural_calibration_and_neutral_share():
+    from factorminus import judge_train
+
+    rows = [
+        {"cls": c, "zone": None} for c in ["neutral"] * 40 + ["duplicate"] * 30 + ["positive"] * 30
+    ]
+    rows.append({"cls": "neutral", "zone": "G2"})
+    fit, cal = judge_train.split_pool(rows, total=20, n_cal=10)
+    assert all(r["zone"] is None for r in fit + cal) and cal == rows[:10]
+    assert sum(r["cls"] == "neutral" for r in fit) == round(
+        20 * 30 / 90
+    )  # доля нейтральных в остатке
+
+
+def test_gray_sample_on_synth(tmp_path, monkeypatch):
+    import tomllib
+
+    from factorminus import judge_train
+
+    monkeypatch.setattr(judge_train, "GRAY_PER", 2)
+    path = judge_train.gray_sample(tmp_path / "нет.sqlite", tmp_path, log=lambda *a: None)
+    cases = tomllib.loads(path.read_text())["case"]
+    sample = [c for c in cases if c["set"] == "sample"]
+    assert sorted(c["zone"] for c in sample) == ["G1", "G1", "G2", "G2"]
+    assert all(c["verdict"] == "" and c["graph"].startswith("Покупка:") for c in sample)
+    told = {c["id"]: c["verdict"] for c in cases if c["set"] == "control"}
+    assert told["C03"] == "increases_skew" and told["L16"] == ""
 
 
 class Broken:

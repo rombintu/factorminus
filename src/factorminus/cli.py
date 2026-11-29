@@ -62,8 +62,12 @@ def cmd_judge(args) -> int:
     if not judge.installed():
         print("установите: uv sync --extra ml")
         return 1
-    run = judge_train.train if args.action == "train" else judge_train.evaluate
-    run(config.db_path(), Path(args.out))
+    if args.action == "gray-sample":
+        print(f"на разметку: {judge_train.gray_sample(config.db_path(), Path(args.out))}")
+    elif args.action == "eval":
+        judge_train.evaluate(config.db_path(), Path(args.out), args.control or judge_train.CONTROLS)
+    else:
+        judge_train.train(config.db_path(), Path(args.out))
     return 0
 
 
@@ -320,7 +324,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--set", choices=["control", "labeled", "all"], default="all")
     p.add_argument("--cases", default="tests/cases.toml")
     p = add("judge", cmd_judge, "ИИ-судья: обучить головы laya или оценить на контроле")
-    p.add_argument("action", choices=["train", "eval"])
+    p.add_argument("action", choices=["train", "eval", "gray-sample"])
+    p.add_argument(
+        "--control", action="append", help="файл контроля в папке голов (по умолчанию все)"
+    )
     p.add_argument("--out", default=str(judge.HEADS), help="папка голов")
     p = add("explain", cmd_explain, "все связи бумаги по слоям")
     p.add_argument("id")
