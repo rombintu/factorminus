@@ -46,7 +46,9 @@ def cmd_stats(args) -> None:
 
 
 def make_engine(conn, synth_flag: bool) -> Engine:
-    """Движок; MCP для бумаг не из базы: офлайн для синтетики, настоящий при заданном токене."""
+    """Движок; MCP для бумаг не из базы: офлайн для синтетики, настоящий при заданном токене.
+
+    Грузится только нужный мир (синтетика или реальная база): второй — лишние свечи и профили."""
     mcp = synth.OfflineMcp() if synth_flag else None
     if not synth_flag and config.get("TINVEST_TOKEN"):
         mcp = Mcp(config.token(), config.mcp_url())
@@ -55,7 +57,8 @@ def make_engine(conn, synth_flag: bool) -> Engine:
             "ИИ-судья не подключён (uv sync --extra ml, fm judge train): вердикт по правилам",
             file=sys.stderr,
         )
-    return Engine(conn, mcp=mcp, judge=judge.LayaJudge() if judge.available() else None)
+    return Engine(conn, mcp=mcp, judge=judge.LayaJudge() if judge.available() else None,
+                  worlds=(synth_flag,))  # fmt: skip
 
 
 def cmd_judge(args) -> int:
@@ -93,19 +96,22 @@ def cmd_demo(args) -> int:
         if synth_flag:
             write_synth(conn)
         engine = make_engine(conn, synth_flag)
-        for d in tomllib.loads(DEMO.read_text())["demo"]:
-            if (d["set"] == "synth") != synth_flag:
-                continue
-            portfolio, cash = dict(d["portfolio"]), d["cash"]
-            print(f"\n== {d['name']}")
-            for (buy, amount), want in zip(d["steps"], d["expect"]):
-                want = expected(want, engine.judge is not None)
-                resp = engine.verdict(judge_train.request(portfolio, cash, buy, amount))
-                print(plaque(resp, buy, amount))
-                if want != "*" and resp.verdict not in ([want] if isinstance(want, str) else want):
-                    print(f"  ! ожидался {want}")
-                    misses += 1
-                portfolio[buy], cash = portfolio.get(buy, 0) + amount, max(0, cash - amount)
+        try:
+            for d in tomllib.loads(DEMO.read_text())["demo"]:
+                if (d["set"] == "synth") != synth_flag:
+                    continue
+                portfolio, cash = dict(d["portfolio"]), d["cash"]
+                print(f"\n== {d['name']}")
+                for (buy, amount), want in zip(d["steps"], d["expect"]):
+                    want = expected(want, engine.judge is not None)
+                    resp = engine.verdict(judge_train.request(portfolio, cash, buy, amount))
+                    print(plaque(resp, buy, amount))
+                    if want != "*" and resp.verdict not in ([want] if isinstance(want, str) else want):
+                        print(f"  ! ожидался {want}")
+                        misses += 1
+                    portfolio[buy], cash = portfolio.get(buy, 0) + amount, max(0, cash - amount)
+        finally:
+            engine.close()
     return 1 if misses else 0
 
 
@@ -115,9 +121,15 @@ def cmd_verdict(args) -> None:
                                          "instrument_id": args.buy, "amount_rub": args.amount})  # fmt: skip
     with contextlib.closing(open_db()) as conn:
         engine = make_engine(conn, args.buy.startswith("SYN_"))
-        resp = engine.verdict(req)
-        ids = [p.instrument_id for p in req.portfolio.positions] + [args.buy]
-        short = engine.short_history(ids, args.buy.startswith("SYN_"))
+        try:
+            resp = engine.verdict(req)
+            ids = [p.instrument_id for p in req.portfolio.positions] + [args.buy]
+            short = engine.short_history(ids, args.buy.startswith("SYN_"))
+        except ValueError as e:
+            # движок бросает ValueError как ошибку запроса (для API — 400); в CLI она одна строка
+            raise config.ConfigError(str(e)) from None
+        finally:
+            engine.close()
     if args.format == "json":
         print(resp.model_dump_json(indent=2))
         return

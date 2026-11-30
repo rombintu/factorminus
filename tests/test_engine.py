@@ -107,6 +107,18 @@ def test_missing_paper_through_mcp_protocol():
     assert resp.factors_after["oil_gas"] == pytest.approx(25)
 
 
+def test_engine_close_closes_mcp_client():
+    mcp = client(FakeServer({}))
+    engine = Engine(synth_conn(), mcp=mcp, worlds=(True,))
+    engine.close()
+    assert mcp.http.is_closed
+
+
+def test_engine_worlds_parameter_limits_loading():
+    engine = Engine(synth_conn(), worlds=(True,))
+    assert set(engine.worlds) == {True}  # реальный мир не строится
+
+
 def test_contract_fields(engine):
     resp = ask(engine, {"SYN_IDXA": 900_000}, "SYN_IDXB", cash=100_000)
     assert resp.contract_version == "1.1" and resp.trace.rules_fired[0] == "same_index"
