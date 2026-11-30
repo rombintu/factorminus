@@ -5,17 +5,14 @@ import contextlib
 import json
 import sqlite3
 import sys
-import tomllib
 from pathlib import Path
 
 import httpx
 
-from . import config, db, ingest, iss, judge, judge_train, labeler, synth, texts
+from . import config, db, ingest, iss, judge, judge_train, labeler, texts
 from .contract import VerdictRequest, buy_request
-from .engine import Engine, expected
+from .engine import Engine, demos, expected, make_engine
 from .mcp import ALLOWED, Mcp, McpError
-
-DEMO = Path(__file__).with_name("demo.toml")
 
 
 def open_db() -> sqlite3.Connection:
@@ -30,18 +27,6 @@ def cmd_synth(args) -> None:
     with contextlib.closing(open_db()) as conn:
         counts = labeler.write_synth(conn)
     print(f"синтетика записана в {config.db_path()}: {counts}")
-
-
-def make_engine(conn, synth_flag: bool) -> Engine:
-    """Движок; MCP для бумаг не из базы: офлайн для синтетики, настоящий при заданном токене."""
-    mcp = synth.OfflineMcp() if synth_flag else None
-    if not synth_flag and config.get("TINVEST_TOKEN"):
-        mcp = open_mcp()
-    if not judge.available():
-        note = "ИИ-судья не подключён (uv sync --extra ml, fm judge train): вердикт по правилам"
-        print(note, file=sys.stderr)
-        return Engine(conn, mcp=mcp, worlds=(synth_flag,))
-    return Engine(conn, mcp=mcp, judge=judge.LayaJudge(), worlds=(synth_flag,))
 
 
 def cmd_judge(args) -> int:
@@ -90,8 +75,8 @@ def cmd_demo(args) -> int:
     with contextlib.closing(open_db()) as conn:
         if synth_flag:
             labeler.write_synth(conn)
-        with contextlib.closing(make_engine(conn, synth_flag)) as engine:
-            for d in tomllib.loads(DEMO.read_text())["demo"]:
+        with contextlib.closing(make_engine(conn, (synth_flag,))) as engine:
+            for d in demos():
                 if (d["set"] == "synth") == synth_flag:
                     misses += demo_steps(engine, d)
     return 1 if misses else 0
@@ -102,7 +87,7 @@ def cmd_verdict(args) -> None:
     req = {"portfolio": folio, "operation": "buy", "instrument_id": args.buy}
     req = VerdictRequest.model_validate(req | {"amount_rub": args.amount})
     with contextlib.closing(open_db()) as conn:
-        with contextlib.closing(make_engine(conn, args.buy.startswith("SYN_"))) as engine:
+        with contextlib.closing(make_engine(conn, (args.buy.startswith("SYN_"),))) as engine:
             resp = engine.verdict(req)
     if args.format == "json":
         print(resp.model_dump_json(indent=2))
@@ -143,6 +128,12 @@ def cmd_weights(args) -> None:
     print(f"IMOEX: {len(rows)} бумаг на {rows[0][1]}, сумма весов {sum(r[3] for r in rows):.2f}")
 
 
+def cmd_serve(args) -> None:
+    import uvicorn
+
+    uvicorn.run("factorminus.api:app", host=args.host, port=args.port)
+
+
 def build_parser() -> argparse.ArgumentParser:
     about = "Фактор-минус: плашка о ложной диверсификации"
     parser = argparse.ArgumentParser(prog="fm", description=about)
@@ -163,6 +154,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("judge", cmd_judge, "ИИ-судья: обучить головы laya или оценить на контроле")
     p.add_argument("action", choices=["train", "eval"])
     p.add_argument("--out", default=str(judge.HEADS), help="папка голов")
+    p = add("serve", cmd_serve, "API и страница показа: http://127.0.0.1:8000")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8000)
     add("synth", cmd_synth, "записать синтетический рынок в базу")
     add("check", cmd_check, "рукопожатие с MCP и наличие 9 инструментов")
     p = add("ingest", cmd_ingest, "загрузить вселенную из MCP")

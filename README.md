@@ -2,7 +2,7 @@
 
 Сервис показывает инвестору в момент покупки, как бумага ляжет в портфель: фонды-близнецы, скрытая концентрация, перекос в один фактор. Только факты, без советов и без заявок.
 
-Сделано: загрузка бумаг из T-Invest MCP в SQLite, веса IMOEX, синтетический рынок, движок вердикта (правила R1–R10, сквозные доли эмитентов через индексные фонды, группы компаний, совместное падение в худшие дни рынка, диверсификация) и контракт вердикта 1.1. API и сайт — следующий этап.
+Сделано: загрузка бумаг из T-Invest MCP в SQLite, веса IMOEX, синтетический рынок, движок вердикта (правила R1–R10, сквозные доли эмитентов через индексные фонды, группы компаний, совместное падение в худшие дни рынка, диверсификация) контракт вердикта 1.1, ИИ-судья laya, HTTP API и страница для показа.
 
 ## Запуск за 5 команд
 
@@ -14,12 +14,30 @@ cp .env.example .env         # вписать TINVEST_TOKEN (токен песо
 uv run fm check && uv run fm ingest && uv run fm weights
 ```
 
-Docker: `docker compose run --rm app` (демо) или `docker compose run --rm app fm ingest`. База `data/fm.sqlite` смонтирована и видна на диске.
+Страница и API: `uv run fm serve` → http://127.0.0.1:8000 или `make up` в Docker → http://localhost:8000.
+
+## Показ на другом ноутбуке
+
+Нужны Docker и архив `fm-data.tar.gz` (собирается на ноутбуке с данными: `make bundle`). Интернет и токен не нужны.
+
+```bash
+git clone https://github.com/rombintu/factorminus && cd factorminus
+tar -xzf /путь/к/fm-data.tar.gz   # data/: база, головы laya, веса модели (~1,4 ГБ)
+make up                           # API и страница в Docker, laya на CPU
+open http://localhost:8000        # Linux: xdg-open; Windows: start
+```
+
+- Без архива `make up` тоже работает: синтетика и правила.
+- Docker-контейнеру нужно не меньше 6 ГБ памяти (Docker Desktop → Settings → Resources): модель laya на CPU занимает около 3,2 ГБ.
+- Первый `make up` собирает образ и качает зависимости (~1,2 ГБ). Если на месте не будет интернета, соберите образ заранее и перенесите его: `docker save factorminus | gzip > fm-image.tar.gz`, на месте — `docker load -i fm-image.tar.gz`.
+- Нет Docker: поставьте [uv](https://docs.astral.sh/uv/), затем `uv sync --extra ml` (нужен интернет один раз) и `uv run fm serve` в корне клона с распакованным архивом → http://127.0.0.1:8000. Веса модели берутся из `data/models`, сеть не нужна.
+- Остановить: `make down`. Проверить: `curl localhost:8000/health` → `judge: laya` с архивом, `rules` без него.
 
 ## Команды `fm`
 
 | Команда | Что делает |
 |---|---|
+| `fm serve [--host 127.0.0.1] [--port 8000]` | API и страница: `POST /v1/verdict`, `GET /v1/demo`, `GET /health`, `/` |
 | `fm demo [--real]` | плашки демо-портфелей из `demo.toml`; `--real` — на реальной базе |
 | `fm verdict --portfolio p.json --buy ID [--amount 50000] [--format json\|text]` | плашка или полный ответ по контракту; `p.json` — `{"positions": [{"instrument_id": "TMOS_TQBR", "value_rub": 270000}], "cash_rub": 30000}` |
 | `fm judge train\|eval` | ИИ-судья: обучить головы laya или оценить их на контроле (см. ниже) |
@@ -52,7 +70,7 @@ Docker: `docker compose run --rm app` (демо) или `docker compose run --rm
    Поднять такой случай до `duplicate` может только уверенная laya (`auto`). Если она за дубль, но не уверена, вердикт `neutral`: на плашке факт о близком фонде и строка «ИИ: похоже на дубль, но не уверен». Метки ставит человек в `data/judge/gray_cases.toml`, 40 размеченных случаев отложены в контроль `gray_holdout`. В демо это шаг AKME в «Профи».
    Бывшая зона G2 (докупка в фактор, который уже ≥ 50% вложений) с 0.4.0 — обычное правило R7 с порогами из ручной разметки: доля ≥ 50% и рост ≥ 2 п.п., или доля ≥ 75% и рост ≥ 1 п.п.
 
-Запуск локально (в Docker и CI laya нет, там работают правила):
+Запуск локально (в CI laya нет, там работают правила; в Docker laya ставится, головы и веса берутся из `data/`):
 
 ```bash
 uv sync --extra ml         # laya, vegaml, torch (CPU)
@@ -75,7 +93,7 @@ make demo-ai               # то же одной командой; обучен
 
 ## Разработка
 
-`make lint`, `make test` (без сети, меньше секунды), `make docker`.
+`make lint`, `make test` (без сети, несколько секунд), `make docker`, `make up` / `make down`, `make bundle`.
 
 CI не ходит в настоящий Т-Банк и ISS: токена там нет. Перед демо и после обновления данных запускайте локально:
 

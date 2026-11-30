@@ -22,3 +22,6 @@ dist/
 docs/tz/
 docs/reports/
 docs/CONTEXT.md
+
+# Архив данных для показа: make bundle
+fm-data.tar.gz

@@ -2,20 +2,23 @@
 
 import sys
 import time
+import tomllib
 from datetime import date
+from pathlib import Path
 from typing import NamedTuple
 
 import httpx
 
-from . import db, judge, market, profiles, rules, synth, texts
+from . import config, db, judge, market, profiles, rules, synth, texts
 from .facts import RULES, issuer_of
 from .contract import VerdictRequest, VerdictResponse
-from .mcp import McpError
+from .mcp import Mcp, McpError
 
 PRIORITY = ["duplicate", "increases_concentration", "increases_skew", "reduces_skew", "adds_factor"]
 SEVERITY = {v: "warning" for v in judge.WARNINGS} | {v: "positive" for v in judge.POSITIVE}
 # Бумага не из базы: вид карточки MCP → роль; порядок — порядок поиска карточки.
 ROLE_OF_KIND = {"share": "share", "etf": "active_fund", "bond": "corp_bond"}
+DEMO = Path(__file__).with_name("demo.toml")
 
 
 class World(NamedTuple):
@@ -100,6 +103,29 @@ class Engine:
         profile, source = profiles.profile(row, u.info, u.members, u.overrides, labels)
         info, prof = {**u.info, iid: row}, {**u.profiles, iid: (profile, source)}
         return u._replace(info=info, profiles=prof)
+
+
+def make_engine(conn, worlds=(True, False)) -> Engine:
+    """Движок для CLI и API. MCP для бумаг не из базы: настоящий при токене и реальной базе,
+    иначе офлайн-MCP синтетики."""
+    mcp = synth.OfflineMcp() if True in worlds else None
+    if False in worlds and config.get("TINVEST_TOKEN"):
+        mcp = Mcp(config.token(), config.mcp_url())
+    return Engine(conn, mcp=mcp, judge=open_judge(), worlds=worlds)
+
+
+def open_judge() -> judge.LayaJudge | None:
+    """laya грузится сразу; не установлена, нет голов или упала при загрузке — решают правила."""
+    note = "ИИ-судья не подключён (uv sync --extra ml, fm judge train)"
+    j = judge.LayaJudge() if judge.available() else None
+    try:
+        if j:
+            j.load()
+    except Exception as e:  # сбой laya не должен останавливать сервис
+        note, j = f"ИИ-судья не загрузился ({type(e).__name__}: {e})", None
+    if j is None:
+        print(f"{note}: вердикт по правилам", file=sys.stderr)
+    return j
 
 
 def fetch_row(mcp, iid: str) -> dict:
@@ -301,3 +327,8 @@ def rounded(d: dict) -> dict:
 def expected(want, judged: bool):
     """Ожидание шага демо: в серой зоне {rules, human} — без судьи правила, с судьёй человек."""
     return (want["human"] if judged else want["rules"]) if isinstance(want, dict) else want
+
+
+def demos() -> list[dict]:
+    """Демо-портфели: имя, набор (synth или real), портфель, деньги, шаги и ожидания."""
+    return tomllib.loads(DEMO.read_text())["demo"]
