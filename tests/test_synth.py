@@ -59,8 +59,10 @@ def test_sectors_and_special_papers(conn):
     banks = np.mean([returns(conn, i)[1] for i in E["banks"]], axis=0)
     basket = (np.mean(oil, axis=0) + banks) / 2
     assert corr(returns(conn, E["dividend_fund"])[1], basket) > 0.85
-    brands = {i: conn.execute("SELECT brand_uid FROM instruments WHERE id=?", (i,)).fetchone()[0]
-              for i in E["same_brand"]}  # fmt: skip
+    brands = {
+        i: conn.execute("SELECT brand_uid FROM instruments WHERE id=?", (i,)).fetchone()[0]
+        for i in E["same_brand"]
+    }
     assert len(set(brands.values())) == 1
     market = returns(conn, E["index_twins"][0])[1]
     assert corr(returns(conn, E["gold"])[1], market) <= E["gold_max_market_corr"]
@@ -115,36 +117,3 @@ def test_index_members_matched_to_instruments(conn):
     assert day == synth.DATES[-1] and len(members) == 12
     assert all(iid == ticker for iid, ticker, _ in members)
     assert sum(w for _, _, w in members) == pytest.approx(100)
-
-
-def worst_corr(conn, a, b):
-    dates, market = returns(conn, E["market"])
-    worst = market <= np.quantile(market, 0.05)
-    return corr(returns(conn, a)[1][worst], returns(conn, b)[1][worst])
-
-
-def test_banks_cofall_in_worst_days_stronger_than_unrelated(conn):
-    """R9 держится на этом: в худшие дни рынка банки связаны сильнее, чем нефть и технологии."""
-    assert (
-        worst_corr(conn, "SYN_SBER", "SYN_VTB") >= worst_corr(conn, "SYN_OIL1", "SYN_TECH") + 0.15
-    )
-
-
-def tracking_error(conn, a, b):
-    """te = std(rₐ − r_b) / std(r_b) на двухдневных доходностях последних 500 будней."""
-    ra, rb = two_day(conn, a), two_day(conn, b)
-    return np.std(ra - rb) / np.std(rb)
-
-
-def two_day(conn, iid):
-    r = returns(conn, iid)[1][-500:]
-    return r[::2] + r[1::2]
-
-
-def test_tracking_error_corridors(conn):
-    base = E["index_twins"][0]
-    lo, hi = E["twin_te"]
-    for twin in (E["index_twins"][1], E["hidden_duplicate"]):
-        assert lo <= tracking_error(conn, twin, base) <= hi, twin
-    assert tracking_error(conn, E["dividend_fund"], base) >= E["dividend_min_te"]
-    assert corr(two_day(conn, E["dividend_fund"]), two_day(conn, base)) >= E["dividend_min_corr"]

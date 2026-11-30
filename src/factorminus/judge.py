@@ -1,8 +1,5 @@
-"""ИИ-судья: laya выбирает вердикт по тексту графа связей покупки с портфелем.
-
-Код строит граф и считает факты, laya выбирает вердикт, код его подтверждает (decide).
-graph_text — одна функция и для обучения, и для работы: обученные головы читают именно этот текст.
-"""
+"""ИИ-судья: laya выбирает вердикт по тексту графа связей, код проверяет его по фактам (decide).
+graph_text — одна функция для обучения и для работы: обученные головы читают именно этот текст."""
 
 import importlib.util
 from pathlib import Path
@@ -52,6 +49,7 @@ class LayaJudge:
 
     def __init__(self, heads: Path = HEADS):
         self.heads, self.agent = Path(heads), None
+        self.last = None  # последний ответ: оценка сравнивает его с итогом системы
 
     def judge(self, text: str) -> Judgement:
         if self.agent is None:
@@ -60,7 +58,8 @@ class LayaJudge:
             self.agent = laya.Agent(vegaml="0.8b")
             self.agent.load_calibration(str(self.heads))
         a = self.agent.predict(text, QUESTIONS)["answers"]["verdict"]
-        return Judgement(a["choice"], a.get("probabilities", {}), a.get("route", "review"))
+        self.last = Judgement(a["choice"], a.get("probabilities", {}), a.get("route", "review"))
+        return self.last
 
 
 def installed() -> bool:
@@ -142,8 +141,10 @@ def links(c, pid: str) -> list[str]:
         )
     sh = market.shocks(m, buy, pid, c["w"].worst)
     if sh and sh["corr_worst"] is not None and sh["corr_worst"] >= 0.7:
-        bits.append(f"в худшие дни рынка падали вместе {sh['both_fell_n']} из {sh['worst_n']}, "
-                    f"корреляция в шоки {num(sh['corr_worst'])}")  # fmt: skip
+        bits.append(
+            f"в худшие дни рынка падали вместе {sh['both_fell_n']} из {sh['worst_n']}, "
+            f"корреляция в шоки {num(sh['corr_worst'])}"
+        )
     return bits
 
 
@@ -157,28 +158,36 @@ def graph_text(c: dict) -> str:
     u, buy, before = c["u"], c["buy"], c["before"]
     total = sum(before.values()) + c["cash"]
     rb, fb = u.info[buy], main_factor(u, buy)
-    lines = [f"Покупка: {rb['ticker']} ({KIND.get(rb['kind'], 'облигация')}, отрасль "
-             f"{rules.FACTORS[fb]}) на {p(100 * c['amount'] / total)} портфеля. "
-             f"В портфеле {len(before)} позиций, деньги {p(100 * c['cash'] / total)}.",
-             "Связи покупки с позициями портфеля:"]  # fmt: skip
+    lines = [
+        f"Покупка: {rb['ticker']} ({KIND.get(rb['kind'], 'облигация')}, отрасль "
+        f"{rules.FACTORS[fb]}) на {p(100 * c['amount'] / total)} портфеля. "
+        f"В портфеле {len(before)} позиций, деньги {p(100 * c['cash'] / total)}.",
+        "Связи покупки с позициями портфеля:",
+    ]
     for pid, val in sorted(before.items(), key=lambda kv: -kv[1]):
         bits = links(c, pid)
-        lines.append(f"- {u.info[pid]['ticker']} ({p(100 * val / total)} портфеля): "
-                     + ("; ".join(bits) if bits else "связей нет"))  # fmt: skip
+        lines.append(
+            f"- {u.info[pid]['ticker']} ({p(100 * val / total)} портфеля): "
+            + ("; ".join(bits) if bits else "связей нет")
+        )
+    lines.append(totals(c, facts.issuer_of(rb) or ""))
+    return "\n".join(lines)
+
+
+def totals(c: dict, own: str) -> str:
+    """Итоговые доли до и после покупки: отрасль, эмитент, эмитент покупки, группа."""
     eb, ea = c["eb"], c["ea"]
     (kb, vb), (ka, va) = top(facts.risk(eb)), top(facts.risk(ea))
     (ib, vib), (ia, via) = top(eb["issuers"]), top(ea["issuers"])
-    own = facts.issuer_of(rb) or ""
+    sb, sa = (facts.share_of(e["issuers"], own) if own else 0 for e in (eb, ea))
     gb, ga = (max(e["groups"].values(), default=0.0) for e in (eb, ea))
-    name = lambda k: rules.FACTORS.get(k, k)  # noqa: E731
-    lines.append(
-        f"Итог после покупки: крупнейшая отрасль {name(ka)} {p(va)} (было {name(kb)} {p(vb)}); "
+    fb, fa = (rules.FACTORS.get(k, k) for k in (kb, ka))
+    return (
+        f"Итог после покупки: крупнейшая отрасль {fa} {p(va)} (было {fb} {p(vb)}); "
         f"крупнейший эмитент {ia} {p(via)} (было {ib} {p(vib)}); "
-        f"доля эмитента покупки {p(facts.share_of(ea['issuers'], own) if own else 0)} "
-        f"(было {p(facts.share_of(eb['issuers'], own) if own else 0)}); "
+        f"доля эмитента покупки {p(sa)} (было {p(sb)}); "
         f"крупнейшая группа компаний {p(ga)} (было {p(gb)})."
     )
-    return "\n".join(lines)
 
 
 def decide(rules_verdict: str, fired: set, gray: set, j: Judgement | None) -> tuple[str, str]:

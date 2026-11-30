@@ -9,7 +9,7 @@ def synth_db(labels=True):
     conn = db.connect(":memory:")
     synth.write(conn)
     if labels:
-        labeler.label_all(conn, labeler.FakeLabeler(), synth=True)
+        labeler.label_all(conn, synth_flag=True)
     return conn
 
 
@@ -53,9 +53,8 @@ def test_index_part_outside_universe_goes_to_other():
     conn.execute("DELETE FROM instruments WHERE id = 'SYN_TECH'")
     u = profiles.load(conn, synth=True)
     _, parts = u.members["SYNIDX"]
-    assert sum(parts.values()) == pytest.approx(1) and parts[profiles.INDEX_REST] == pytest.approx(
-        0.12
-    )
+    assert sum(parts.values()) == pytest.approx(1)
+    assert parts[profiles.INDEX_REST] == pytest.approx(0.12)
     assert u.profiles["SYN_IDXA"][0]["other"] == pytest.approx(0.08 + 0.12)
 
 
@@ -85,36 +84,20 @@ def test_diversification_by_factors_and_issuers(u, ids, factors, issuers):
     assert d == {"factors": pytest.approx(factors), "issuers": pytest.approx(issuers)}
 
 
-CAPF_HOLDINGS = [  # тестовый состав активного фонда: две бумаги, золото и остаток
-    {
-        "fund_id": "SYN_CAPF",
-        "ticker": "SYN_SBER",
-        "weight": "40",
-        "as_of": "2026-11-01",
-        "source": "тест",
-    },
-    {
-        "fund_id": "SYN_CAPF",
-        "ticker": "SYN_OIL1",
-        "weight": "30",
-        "as_of": "2026-11-01",
-        "source": "тест",
-    },
-    {
-        "fund_id": "SYN_CAPF",
-        "ticker": "@gold",
-        "weight": "20",
-        "as_of": "2026-11-01",
-        "source": "тест",
-    },
-]
+# тестовый состав активного фонда: две бумаги, золото и остаток
+KEYS = ("fund_id", "ticker", "weight", "as_of", "source")
+PARTS = (("SYN_SBER", "40"), ("SYN_OIL1", "30"), ("@gold", "20"))
+CAPF_HOLDINGS = [dict(zip(KEYS, ("SYN_CAPF", t, w, "2026-11-01", "тест"))) for t, w in PARTS]
 
 
 @pytest.fixture
 def with_holdings(monkeypatch):
     real = profiles.read_csv
-    monkeypatch.setattr(profiles, "read_csv",
-                        lambda name: CAPF_HOLDINGS if name == "fund_holdings.csv" else real(name))  # fmt: skip
+    monkeypatch.setattr(
+        profiles,
+        "read_csv",
+        lambda name: CAPF_HOLDINGS if name == "fund_holdings.csv" else real(name),
+    )
     return profiles.load(synth_db(), synth=True)
 
 

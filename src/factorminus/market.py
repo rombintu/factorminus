@@ -46,19 +46,13 @@ def corr(x, y) -> float | None:
     return float(np.corrcoef(x, y)[0, 1])
 
 
-def resid(x, mk):
-    """Остаток после вычета бета × рынок, бета на тех же днях."""
-    var = np.var(mk)
-    return x - (np.cov(x, mk, bias=True)[0, 1] / var if var else 0) * mk
-
-
 def history(m: Market, iid: str) -> int:
     """Число будней со свечой; 0, если бумаги нет в матрице."""
     return int((~np.isnan(m.logp[:, m.col[iid]])).sum()) if iid in m.col else 0
 
 
 def pair(m: Market, a: str, b: str) -> dict | None:
-    """corr, corr_resid и te = std(rₐ − r_b) / std(r_b) на двухдневных доходностях.
+    """corr и te = std(rₐ − r_b) / std(r_b) на двухдневных доходностях.
 
     None, если общих будней в окне меньше MIN_COMMON.
     """
@@ -70,10 +64,9 @@ def pair(m: Market, a: str, b: str) -> dict | None:
     ok = ~np.isnan(x) & ~np.isnan(y) & ~np.isnan(mk)
     if common < rules.MIN_COMMON or ok.sum() < 3:
         return None
-    x, y, mk = x[ok], y[ok], mk[ok]
+    x, y = x[ok], y[ok]
     te = float(np.std(x - y) / np.std(y)) if np.std(y) else None
-    return {"corr": corr(x, y), "corr_resid": corr(resid(x, mk), resid(y, mk)), "te": te,
-            "common": common}  # fmt: skip
+    return {"corr": corr(x, y), "te": te}
 
 
 def worst(m: Market) -> np.ndarray:
@@ -86,18 +79,12 @@ def shocks(m: Market, a: str, b: str, worst_days: np.ndarray) -> dict | None:
     """Совместное падение в худшие дни рынка; None, если общих худших дней меньше MIN_WORST."""
     if a not in m.col or b not in m.col:
         return None
-    x, y, mk = (m.r1[:, m.col[i]] for i in (a, b, m.market))
-    ok = ~np.isnan(x) & ~np.isnan(y)
-    w, normal = ok & worst_days, ok & ~worst_days & ~np.isnan(mk)
+    x, y = (m.r1[:, m.col[i]] for i in (a, b))
+    w = ~np.isnan(x) & ~np.isnan(y) & worst_days
     if w.sum() < rules.MIN_WORST:
         return None
-    return {
-        "worst_n": int(w.sum()),
-        "both_fell_n": int((w & (x < 0) & (y < 0)).sum()),
-        "corr_worst": corr(x[w], y[w]),
-        "corr_normal": corr(x[normal], y[normal]),
-        "resid_normal": corr(resid(x[normal], mk[normal]), resid(y[normal], mk[normal])),
-    }
+    both = int((w & (x < 0) & (y < 0)).sum())
+    return {"worst_n": int(w.sum()), "both_fell_n": both, "corr_worst": corr(x[w], y[w])}
 
 
 def episode(m: Market, iid: str, start: str, end: str) -> tuple[float | None, str | None]:

@@ -44,15 +44,33 @@ def candles(args):
     start = date(2019, 12, 30) if "limit" in args else date.fromisoformat(args["from"][:10])
     days = [start + timedelta(d) for d in range((date.today() - start).days + 1)]
     price = {"units": "100", "nano": 500000000}
-    out = [{"time": d.isoformat(), "open": price, "high": price, "low": price,
-            "close": {"value": "101.5"}, "volume": "10"} for d in days]  # fmt: skip
+    out = [
+        {
+            "time": d.isoformat(),
+            "open": price,
+            "high": price,
+            "low": price,
+            "close": {"value": "101.5"},
+            "volume": "10",
+        }
+        for d in days
+    ]
     return {"candles": out}
 
 
 def risk(args):
     assert "IMOEX_TQBR" not in args["instrumentId"], "у индекса нет ставок риска"
-    rows = [{"instrumentUid": f"uid-{i}", "shortRiskRates": [{"riskLevelCode": "HIGH", "value": {"value": "0.1"}}, {"riskLevelCode": "STANDARD", "value": {"value": "0.2"}}], "longRiskRates": []}
-            for i in args["instrumentId"]]  # fmt: skip
+    rows = [
+        {
+            "instrumentUid": f"uid-{i}",
+            "shortRiskRates": [
+                {"riskLevelCode": "HIGH", "value": {"value": "0.1"}},
+                {"riskLevelCode": "STANDARD", "value": {"value": "0.2"}},
+            ],
+            "longRiskRates": [],
+        }
+        for i in args["instrumentId"]
+    ]
     return {"instrumentRiskRates": rows}
 
 
@@ -99,11 +117,20 @@ def test_ingest_fills_db_and_rerun_does_not_duplicate(server):
     )
     assert row["raw_json"] and row["source"] == "mcp"
     issuers = dict(conn.execute("SELECT id, issuer FROM instruments"))
-    assert issuers == {"IMOEX_TQBR": None, "SYNA_TQBR": "ПАО Бренд",
-                       "SYNAP_TQBR": "ПАО Особый эмитент", "SYNF_TQBR": None}  # fmt: skip
+    assert issuers == {
+        "IMOEX_TQBR": None,
+        "SYNA_TQBR": "ПАО Бренд",
+        "SYNAP_TQBR": "ПАО Особый эмитент",
+        "SYNF_TQBR": None,
+    }
     index = conn.execute("SELECT * FROM instruments WHERE id='IMOEX_TQBR'").fetchone()
     assert (index["ticker"], index["kind"], index["role"], index["index_id"], index["name"]) == (
-        "IMOEX", "index", "market", "IMOEX", "Индекс МосБиржи")  # fmt: skip
+        "IMOEX",
+        "index",
+        "market",
+        "IMOEX",
+        "Индекс МосБиржи",
+    )
     assert db.market_id(conn, "IMOEX") == "IMOEX_TQBR"
     imoex = "SELECT count(*) FROM candles WHERE instrument_id='IMOEX_TQBR'"
     assert conn.execute(imoex).fetchone()[0] > 0
@@ -132,15 +159,18 @@ def test_num(raw, expected):
     assert ingest.num(raw) == expected
 
 
-@pytest.mark.parametrize("kind, expected", [("share", "ПАО Бренд"), ("bond", "ПАО Бренд"),
-                                            ("etf", None), ("currency", None)])  # fmt: skip
+@pytest.mark.parametrize(
+    "kind, expected",
+    [("share", "ПАО Бренд"), ("bond", "ПАО Бренд"), ("etf", None), ("currency", None)],
+)
 def test_issuer_from_brand_for_shares_and_bonds(kind, expected):
     assert ingest.issuer(row("X_TQCB", kind), "ПАО Бренд") == expected
 
 
 def test_risk_rates_length_mismatch_is_error(server):
-    server.tools["invest_get_risk_rates"] = lambda a: {"instrumentRiskRates": risk(a)[
-        "instrumentRiskRates"][:-1]}  # fmt: skip
+    server.tools["invest_get_risk_rates"] = lambda a: {
+        "instrumentRiskRates": risk(a)["instrumentRiskRates"][:-1]
+    }
     conn = db.connect(":memory:")
     summary = ingest.run(client(server), conn, ROWS[1:3], log=lambda *a: None)
     assert any("ставки риска" in e for e in summary["errors"])

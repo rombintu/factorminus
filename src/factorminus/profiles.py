@@ -66,11 +66,9 @@ def fund_holdings(info: dict) -> dict:
     out = {}
     for h in read_csv("fund_holdings.csv"):
         if h["fund_id"] in info:
-            key = (
-                h["ticker"]
-                if h["ticker"].startswith("@")
-                else by_ticker.get(h["ticker"], INDEX_REST)
-            )
+            key = h["ticker"]
+            if not key.startswith("@"):
+                key = by_ticker.get(key, INDEX_REST)
             day, parts = out.setdefault(h["fund_id"], (h["as_of"], {}))
             parts[key] = parts.get(key, 0.0) + float(h["weight"]) / 100
     for _, parts in out.values():
@@ -116,8 +114,11 @@ def profile(row: dict, info: dict, members: dict, overrides: dict, labels: dict)
 def issuer_profile(row: dict, info: dict, overrides: dict) -> dict:
     """Профиль эмитента облигации: профиль его акции (с ручным), иначе сектор бренда облигации."""
     key = (row["issuer"] or "").casefold()
-    shares = [r for r in info.values() if r["kind"] == "share" and key
-              and (r["issuer"] or "").casefold() == key]  # fmt: skip
+    shares = [
+        r
+        for r in info.values()
+        if r["kind"] == "share" and key and (r["issuer"] or "").casefold() == key
+    ]
     if shares:
         return profile(shares[0], info, {}, overrides, {})[0]
     return {rules.SECTOR_FACTOR.get(row["sector"], "other"): 1.0}
@@ -155,12 +156,11 @@ def exposures(u: Universe, positions: dict, cash: float) -> dict:
                 unknown.append(iid)
     groups = {}
     for g in u.groups:
-        groups[g["group_id"]] = groups.get(g["group_id"], 0.0) + issuers.get(
-            g["issuer"].casefold(), 0.0
-        )
-    show = lambda d: {names[k]: v for k, v in d.items()}  # noqa: E731
-    return {"factors": factors, "issuers": show(issuers), "via_funds": show(via),
-            "groups": groups, "unknown": unknown, "spread": show(spread)}  # fmt: skip
+        share = issuers.get(g["issuer"].casefold(), 0.0)
+        groups[g["group_id"]] = groups.get(g["group_id"], 0.0) + share
+    named = [{names[k]: v for k, v in d.items()} for d in (issuers, via, spread)]
+    out = {"factors": factors, "groups": groups, "unknown": unknown}
+    return out | dict(zip(("issuers", "via_funds", "spread"), named))
 
 
 def add(d: dict, names: dict, name: str, value: float) -> None:

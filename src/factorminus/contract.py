@@ -65,6 +65,15 @@ class VerdictRequest(Strict):
     amount_rub: float = Field(gt=0)
 
 
+def buy_request(positions: dict, cash: float, buy: str, amount: float) -> VerdictRequest:
+    """Запрос на покупку из {id: сумма}."""
+    rows = [{"instrument_id": i, "value_rub": v} for i, v in positions.items()]
+    portfolio = {"positions": rows, "cash_rub": cash}
+    return VerdictRequest(
+        portfolio=portfolio, operation="buy", instrument_id=buy, amount_rub=amount
+    )
+
+
 class Overlap(Strict):
     instrument_id: InstrumentId
     kind: str

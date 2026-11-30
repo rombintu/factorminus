@@ -26,6 +26,11 @@ def issuer_of(row: dict) -> str | None:
     return row["issuer"] if row["issuer"] and row["role"] != "ofz" else None
 
 
+def same_issuer_as(c, iid: str, name: str | None) -> bool:
+    """Бумага iid того же эмитента, что name (без учёта регистра); у госдолга эмитента нет."""
+    return bool(name) and (issuer_of(c["u"].info[iid]) or "").casefold() == name.casefold()
+
+
 def share_of(shares: dict, name: str) -> float:
     return sum(v for k, v in shares.items() if k.casefold() == name.casefold())
 
@@ -34,8 +39,12 @@ def overlap(c, iid: str, kind: str, correlation=None) -> dict:
     p = market.pair(c["m"], c["buy"], iid) if correlation is None else None
     corr = correlation if correlation is not None else (p or {}).get("corr")
     score = dup_score(c, iid)
-    return {"instrument_id": iid, "kind": kind, "correlation": None if corr is None else round(corr, 2),
-            "duplicate_score": None if score is None else round(score, 2)}  # fmt: skip
+    return {
+        "instrument_id": iid,
+        "kind": kind,
+        "correlation": None if corr is None else round(corr, 2),
+        "duplicate_score": None if score is None else round(score, 2),
+    }
 
 
 def dup_score(c, iid: str) -> float | None:
@@ -52,13 +61,18 @@ def same_index(c):
     row = c["row"]
     if row["role"] != "index_fund" or not row["index_id"]:
         return None
-    twins = [f for f in funds(c, c["before"]) if c["u"].info[f]["role"] == "index_fund"
-             and c["u"].info[f]["index_id"] == row["index_id"]]  # fmt: skip
+    twins = [
+        f
+        for f in funds(c, c["before"])
+        if c["u"].info[f]["role"] == "index_fund" and c["u"].info[f]["index_id"] == row["index_id"]
+    ]
     if not twins:
         return None
     text = render("same_index", buy=tick(c, c["buy"]), fund=", ".join(tick(c, f) for f in twins))
-    return [Fact("same_index", "duplicate", text if k == 0 else "", overlap(c, f, "same_index"))
-            for k, f in enumerate(twins)]  # fmt: skip
+    return [
+        Fact("same_index", "duplicate", text if k == 0 else "", overlap(c, f, "same_index"))
+        for k, f in enumerate(twins)
+    ]
 
 
 def hidden_duplicate(c):
@@ -73,28 +87,29 @@ def hidden_duplicate(c):
         if twin in seen:
             continue  # фонды на один индекс — один факт
         seen.add(twin)
-        if not p or p["corr"] is None or p["corr"] < R.DUP_CORR or p["te"] is None:
-            continue
-        score, te = dup_score(c, twin), p["te"]  # описание и ряд — от одного и того же фонда
-        unsure = labeler.unsure(score)
-        blocked = unsure or (score is not None and score < R.UNSURE[0])
-        by_text = te <= R.DUP_TE_MAX and score is not None and score >= R.DUP_SCORE
-        dup = not blocked and (te <= R.DUP_TE or by_text)
-        kind = "hidden_duplicate" if dup else "close_fund"
-        gray = None if dup or not R.DUP_TE < te <= R.DUP_TE_MAX else "duplicate"  # серая зона G1
-        mine = {"hidden_duplicate": "ваш", "close_fund": "вашему"}[kind]
-        # Цифры — того фонда, что назван: чужой фонд на тот же индекс называется явно.
-        held = (
-            f"{mine} {tick(c, f)}"
-            if twin == f
-            else f"{tick(c, twin)} (тот же индекс, что ваш {tick(c, f)})"
-        )
-        text = render(
-            kind, buy=tick(c, c["buy"]), fund=held, corr=num(p["corr"]), te=pct(100 * te, 0)
-        )
-        out.append(Fact(kind, "duplicate" if dup else None, text, overlap(c, f, kind),
-                        flag="low_confidence" if unsure else None, gray=gray))  # fmt: skip
+        if p and p["corr"] is not None and p["corr"] >= R.DUP_CORR and p["te"] is not None:
+            out.append(fund_fact(c, f, twin, p))
     return out
+
+
+def fund_fact(c, f: str, twin: str, p: dict) -> Fact:
+    """Дубль или близкий фонд: te ≤ DUP_TE, а до DUP_TE_MAX — если описания совпадают."""
+    score, te = dup_score(c, twin), p["te"]  # описание и ряд — от одного и того же фонда
+    unsure = labeler.unsure(score)
+    blocked = unsure or (score is not None and score < R.UNSURE[0])
+    by_text = te <= R.DUP_TE_MAX and score is not None and score >= R.DUP_SCORE
+    dup = not blocked and (te <= R.DUP_TE or by_text)
+    kind = "hidden_duplicate" if dup else "close_fund"
+    gray = None if dup or not R.DUP_TE < te <= R.DUP_TE_MAX else "duplicate"  # серая зона G1
+    mine = "ваш" if dup else "вашему"
+    # Цифры — того фонда, что назван: чужой фонд на тот же индекс называется явно.
+    held = f"{mine} {tick(c, f)}"
+    if twin != f:
+        held = f"{tick(c, twin)} (тот же индекс, что ваш {tick(c, f)})"
+    values = {"buy": tick(c, c["buy"]), "fund": held, "corr": num(p["corr"])}
+    text = render(kind, te=pct(100 * te, 0), **values)
+    flag = "low_confidence" if unsure else None
+    return Fact(kind, "duplicate" if dup else None, text, overlap(c, f, kind), flag, gray)
 
 
 def best_pair(c, f: str) -> tuple[str, dict | None]:
@@ -122,19 +137,25 @@ def same_instrument(c):
     after = share_of(c["ea"]["issuers"], name)
     if after < R.ISSUER_MAX:
         return None
-    return Fact("same_instrument", "increases_concentration",
-                render("same_instrument", issuer=c["row"]["issuer"], after=pct(after)))  # fmt: skip
+    return Fact(
+        "same_instrument",
+        "increases_concentration",
+        render("same_instrument", issuer=c["row"]["issuer"], after=pct(after)),
+    )
 
 
 def same_issuer(c):
     """R4: в портфеле другая бумага того же эмитента (кроме госдолга)."""
     name = issuer_of(c["row"])
-    others = [i for i in c["before"] if i != c["buy"] and name
-              and (issuer_of(c["u"].info[i]) or "").casefold() == name.casefold()]  # fmt: skip
+    others = [i for i in c["before"] if i != c["buy"] and same_issuer_as(c, i, name)]
     if not others:
         return None
-    return Fact("same_issuer", "increases_concentration",
-                render("same_issuer", other=tick(c, others[0])), overlap(c, others[0], "same_issuer"))  # fmt: skip
+    return Fact(
+        "same_issuer",
+        "increases_concentration",
+        render("same_issuer", other=tick(c, others[0])),
+        overlap(c, others[0], "same_issuer"),
+    )
 
 
 def lookthrough(c):
@@ -145,10 +166,13 @@ def lookthrough(c):
     after, via = share_of(c["ea"]["issuers"], name), share_of(c["ea"]["via_funds"], name)
     if after < R.ISSUER_MAX or via < R.LOOKTHROUGH_MIN:
         return None
-    holders = [tick(c, f) for f in funds(c, c["after"])
-               if profiles.comp_key(c["u"].info[f]) in c["u"].members]  # fmt: skip
-    text = render("lookthrough", issuer=c["row"]["issuer"], direct=pct(after - via), via=pct(via),
-                  funds=", ".join(holders), after=pct(after))  # fmt: skip
+    holders = [
+        tick(c, f)
+        for f in funds(c, c["after"])
+        if profiles.comp_key(c["u"].info[f]) in c["u"].members
+    ]
+    shares = {"direct": pct(after - via), "via": pct(via), "after": pct(after)}
+    text = render("lookthrough", issuer=c["row"]["issuer"], funds=", ".join(holders), **shares)
     return Fact("lookthrough", "increases_concentration", text)
 
 
@@ -161,8 +185,13 @@ def group(c):
         gid = g["group_id"]
         after, before = c["ea"]["groups"].get(gid, 0.0), c["eb"]["groups"].get(gid, 0.0)
         if after >= R.GROUP_MAX and after > before:
-            out.append(Fact("group", "increases_concentration",
-                            render("group", after=pct(after), group=g["group_name"])))  # fmt: skip
+            out.append(
+                Fact(
+                    "group",
+                    "increases_concentration",
+                    render("group", after=pct(after), group=g["group_name"]),
+                )
+            )
     return out
 
 
@@ -221,30 +250,43 @@ def new_factor(c):
 
 def shock_cofall(c):
     """R9: в худшие дни рынка corr ≥ 0,8 и вместе падали в ≥ 80% случаев. Вердикт не задаёт."""
-    m, best, name = c["m"], None, issuer_of(c["row"])
-    for i in c["before"]:
-        same = name and (issuer_of(c["u"].info[i]) or "").casefold() == name.casefold()
-        both_funds = c["row"]["kind"] == "etf" and c["u"].info[i]["kind"] == "etf"
-        if i == c["buy"] or same or both_funds:  # это R4 и R1/R2/близкий фонд
-            continue
-        s = market.shocks(m, c["buy"], i, c["w"].worst)
-        if (s and s["corr_worst"] is not None and s["corr_worst"] >= R.SHOCK_CORR
-                and s["both_fell_n"] / s["worst_n"] >= R.SHOCK_COFALL
-                and (best is None or s["corr_worst"] > best[1]["corr_worst"])):  # fmt: skip
-            best = (i, s)
+    best = strongest_cofall(c)
     if best is None:
         return None
     i, s = best
-    text = render("shock_cofall", buy=tick(c, c["buy"]), other=tick(c, i),
-                  both=s["both_fell_n"], worst=s["worst_n"])  # fmt: skip
+    names = {"buy": tick(c, c["buy"]), "other": tick(c, i)}
+    text = render("shock_cofall", both=s["both_fell_n"], worst=s["worst_n"], **names)
+    if episode := worst_episode(c, i):
+        text += "; " + episode
+    return Fact("shock_cofall", None, text, overlap(c, i, "shock_cofall", s["corr_worst"]))
+
+
+def strongest_cofall(c) -> tuple[str, dict] | None:
+    """Позиция с самой высокой корреляцией в худшие дни среди прошедших пороги R9."""
+    best, name = None, issuer_of(c["row"])
+    for i in c["before"]:
+        same = same_issuer_as(c, i, name)
+        both_funds = c["row"]["kind"] == "etf" and c["u"].info[i]["kind"] == "etf"
+        if i == c["buy"] or same or both_funds:  # это R4 и R1/R2/близкий фонд
+            continue
+        s = market.shocks(c["m"], c["buy"], i, c["w"].worst)
+        if not s or s["corr_worst"] is None or s["corr_worst"] < R.SHOCK_CORR:
+            continue
+        if s["both_fell_n"] / s["worst_n"] < R.SHOCK_COFALL:
+            continue
+        if best is None or s["corr_worst"] > best[1]["corr_worst"]:
+            best = (i, s)
+    return best
+
+
+def worst_episode(c, i: str) -> str | None:
+    """Эпизод, где покупка и позиция вместе упали сильнее всего: «в марте 2020: −30% и −28%»."""
     falls = []
     for ep, start, end in c["w"].episodes:
-        a, b = (market.episode(m, x, start, end)[0] for x in (c["buy"], i))
+        a, b = (market.episode(c["m"], x, start, end)[0] for x in (c["buy"], i))
         if a is not None and b is not None:
             falls.append((a + b, render("episode", name=ep, a=pct(100 * a, 0), b=pct(100 * b, 0))))
-    if falls:
-        text += "; " + min(falls)[1]
-    return Fact("shock_cofall", None, text, overlap(c, i, "shock_cofall", s["corr_worst"]))
+    return min(falls)[1] if falls else None
 
 
 def diversification(c):
@@ -254,11 +296,9 @@ def diversification(c):
         b, a = c["div_b"][key], c["div_a"][key]
         if b is not None and a is not None and abs(a - b) >= R.DIVERSIFICATION_STEP:
             parts.append(f"{name}: {num(b, 1)} → {num(a, 1)}")
-    return (
-        Fact("diversification", None, render("diversification", parts="; ".join(parts)))
-        if parts
-        else None
-    )
+    if not parts:
+        return None
+    return Fact("diversification", None, render("diversification", parts="; ".join(parts)))
 
 
 def rate_cluster(c):
@@ -269,24 +309,33 @@ def rate_cluster(c):
         prof = c["u"].profiles[iid][0]
         rest = 1 - sum(prof.get(k, 0.0) for k in R.RATE_CLUSTER_FACTORS)  # уже не учтено факторами
         share += 100 * c["after"][iid] / c["total_a"] * rest
-    return (
-        Fact("rate_cluster", None, render("rate_cluster", share=pct(share)))
-        if share >= R.RATE_CLUSTER
-        else None
-    )
+    if share < R.RATE_CLUSTER:
+        return None
+    return Fact("rate_cluster", None, render("rate_cluster", share=pct(share)))
 
 
 def state_share(c):
     """Доля компаний с госучастием: информационный факт."""
     kinds = {g["group_id"]: g["type"] for g in c["u"].groups}
     share = sum(v for g, v in c["ea"]["groups"].items() if kinds.get(g) == "state_owner")
-    return (
-        Fact("state_share", None, render("state_share", share=pct(share)))
-        if share >= R.STATE_SHARE
-        else None
-    )
+    if share < R.STATE_SHARE:
+        return None
+    return Fact("state_share", None, render("state_share", share=pct(share)))
 
 
 # Порядок важен: сначала правила с вердиктом, затем факты по убыванию важности.
-RULES = [same_index, hidden_duplicate, same_instrument, same_issuer, lookthrough, group, skew_up,
-         skew_down, new_factor, shock_cofall, diversification, rate_cluster, state_share]  # fmt: skip
+RULES = [
+    same_index,
+    hidden_duplicate,
+    same_instrument,
+    same_issuer,
+    lookthrough,
+    group,
+    skew_up,
+    skew_down,
+    new_factor,
+    shock_cofall,
+    diversification,
+    rate_cluster,
+    state_share,
+]

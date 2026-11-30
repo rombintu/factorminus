@@ -283,7 +283,6 @@ cash = 100000
 buy = "SYN_DIVF"
 amount = 50000
 verdict = "neutral"
-rules_verdict = "neutral"
 why = "серая зона G1, метка человека: дивидендный фонд другой стратегии — не повтор; corr с индексом высокая, но te ≥ 0,30; нефть 20 → 22,5%"
 
 [[case]]

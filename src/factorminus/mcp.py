@@ -2,7 +2,6 @@
 
 import itertools
 import json
-import sys
 import time
 
 import httpx
@@ -36,9 +35,9 @@ class _SessionExpired(McpError):
 
 
 class Mcp:
-    def __init__(self, token, url, transport=None, verbose=False, pause=PAUSE):
+    def __init__(self, token, url, transport=None, pause=PAUSE):
         self.url = config.check_url(url)
-        self.verbose, self.pause = verbose, pause
+        self.pause = pause
         self.session, self.ready = None, False
         self._ids = itertools.count(1)
         self._last = 0.0
@@ -65,16 +64,8 @@ class Mcp:
         """Вызвать инструмент и вернуть разобранный JSON из result.content."""
         if tool not in ALLOWED:
             raise McpError(f"инструмент {tool} не в белом списке, запрос не отправлен")
-        args = args or {}
-        started = time.monotonic()
-        try:
-            return parse_result(
-                tool, self._request("tools/call", {"name": tool, "arguments": args})
-            )
-        finally:
-            if self.verbose:
-                shown = json.dumps(args, ensure_ascii=False)
-                print(f"mcp {tool} {shown} {time.monotonic() - started:.2f}s", file=sys.stderr)
+        params = {"name": tool, "arguments": args or {}}
+        return parse_result(tool, self._request("tools/call", params))
 
     def tools(self) -> list[str]:
         return [t["name"] for t in self._request("tools/list", {}).get("tools", [])]

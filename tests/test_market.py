@@ -32,9 +32,8 @@ def test_tracking_error_separates_twin_from_dividend_fund(m):
 
 def test_weekend_candles_do_not_change_correlation(conn, m):
     before = market.pair(m, "SYN_IDXA", "SYN_IDXB")["corr"]
-    saturdays = [d for d in (date.fromisoformat(x) + timedelta(1) for x in synth.DATES[-300:])
-                 if d.weekday() == 5]  # fmt: skip
-    rows = [("SYN_IDXB", d.isoformat(), 1, 1, 1, 500.0, 1) for d in saturdays]
+    days = [date.fromisoformat(x) + timedelta(1) for x in synth.DATES[-300:]]
+    rows = [("SYN_IDXB", d.isoformat(), 1, 1, 1, 500.0, 1) for d in days if d.weekday() == 5]
     conn.executemany("INSERT INTO candles VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
     try:
         after = market.pair(market.load(conn, E["market"]), "SYN_IDXA", "SYN_IDXB")["corr"]
@@ -53,8 +52,6 @@ def test_sber_vtb_counterexample(m):
     worst = market.worst(m)
     s = market.shocks(m, *E["shock_pair"], worst)
     assert s["worst_n"] >= 20 and s["corr_worst"] >= E["shock_corr_min"]
-    lo, hi = E["normal_resid_corr"]
-    assert lo <= s["resid_normal"] <= hi
 
 
 def test_oil_tech_fall_together_but_corr_worst_low(m):
@@ -77,9 +74,9 @@ def test_episode_returns(m):
 @pytest.mark.realdata
 def test_real_sber_vtb_feb_2022(real):
     m = market.load(real, "IMOEX_TQBR")
-    feb = next(e for e in market.rules.EPISODES if e["id"] == "feb_2022")
+    _, start, end = next(e for e in market.rules.EPISODES if e[0] == "в феврале 2022")
     for iid in ("SBER_TQBR", "VTBR_TQBR"):
-        assert market.episode(m, iid, feb["start"], feb["end"])[0] < -0.40
+        assert market.episode(m, iid, start, end)[0] < -0.40
     s = market.shocks(m, "SBER_TQBR", "VTBR_TQBR", market.worst(m))
     assert s["both_fell_n"] / s["worst_n"] > 0.8
 

@@ -13,9 +13,8 @@ from .contract import VerdictRequest, VerdictResponse
 from .mcp import McpError
 
 PRIORITY = ["duplicate", "increases_concentration", "increases_skew", "reduces_skew", "adds_factor"]
-SEVERITY = {"duplicate": "warning", "increases_concentration": "warning",
-            "increases_skew": "warning", "reduces_skew": "positive", "adds_factor": "positive"}  # fmt: skip
-CARD_TOOLS = {"share": "invest_get_share", "etf": "invest_get_etf", "bond": "invest_get_bond"}
+SEVERITY = {v: "warning" for v in judge.WARNINGS} | {v: "positive" for v in judge.POSITIVE}
+# Бумага не из базы: вид карточки MCP → роль; порядок — порядок поиска карточки.
 ROLE_OF_KIND = {"share": "share", "etf": "active_fund", "bond": "corp_bond"}
 
 
@@ -33,7 +32,7 @@ def load_world(conn, synth_flag: bool, market_id: str) -> World:
         names = [f"в шоке {k}" for k in range(1, len(synth.EXPECTED["shocks"]) + 1)]
         episodes = [(n, a, b) for n, (a, b) in zip(names, synth.EXPECTED["shocks"])]
     else:
-        episodes = [(rules.EPISODE_NAMES[e["id"]], e["start"], e["end"]) for e in rules.EPISODES]
+        episodes = rules.EPISODES
     u = profiles.load(conn, synth_flag)
     return World(u, m, market.worst(m), episodes, db.labels(conn))
 
@@ -95,15 +94,12 @@ class Engine:
         info, prof = {**u.info, iid: row}, {**u.profiles, iid: (profile, source)}
         return u._replace(info=info, profiles=prof)
 
-    def short_history(self, ids, synth_flag: bool) -> list[str]:
-        m = self.worlds[synth_flag].m
-        return [i for i in ids if market.history(m, i) < rules.MIN_COMMON]
-
 
 def fetch_row(mcp, iid: str) -> dict:
-    for kind, tool in CARD_TOOLS.items():
+    for kind in ROLE_OF_KIND:
         try:
-            card = mcp.call(tool, {"instrumentId": iid, "idType": "INSTRUMENT_ID_TYPE_ID"})
+            args = {"instrumentId": iid, "idType": "INSTRUMENT_ID_TYPE_ID"}
+            card = mcp.call(f"invest_get_{kind}", args)
             break
         except McpError as e:
             if "not found" not in str(e).lower():
@@ -116,16 +112,29 @@ def fetch_row(mcp, iid: str) -> dict:
     uid = (asset.get("brand") or {}).get("uid")
     brand = mcp.call("invest_get_brand", {"id": uid}) if uid else {}
     brand = brand.get("brand", brand)
-    return {"id": iid, "ticker": inst.get("ticker"), "kind": kind, "role": ROLE_OF_KIND[kind],
-            "index_id": None, "name": inst.get("name"), "asset_name": asset.get("name"),
-            "issuer": brand.get("company") if kind != "etf" else None,
-            "sector": brand.get("sector") or None, "company": brand.get("company"),
-            "description": brand.get("description"), "brand": brand.get("name")}  # fmt: skip
+    return {
+        "id": iid,
+        "ticker": inst.get("ticker"),
+        "kind": kind,
+        "role": ROLE_OF_KIND[kind],
+        "index_id": None,
+        "name": inst.get("name"),
+        "asset_name": asset.get("name"),
+        "issuer": brand.get("company") if kind != "etf" else None,
+        "sector": brand.get("sector") or None,
+        "company": brand.get("company"),
+        "description": brand.get("description"),
+        "brand": brand.get("name"),
+    }
 
 
 def simple(verdict: str, key: str) -> VerdictResponse:
-    return VerdictResponse(verdict=verdict, severity="none", headline=texts.T[key],
-                           trace={"echelon": "rules", "latency_ms": 0})  # fmt: skip
+    return VerdictResponse(
+        verdict=verdict,
+        severity="none",
+        headline=texts.T[key],
+        trace={"echelon": "rules", "latency_ms": 0},
+    )
 
 
 def context(w: World, req: VerdictRequest, before: dict) -> dict:
@@ -133,10 +142,23 @@ def context(w: World, req: VerdictRequest, before: dict) -> dict:
     after = {**before, iid: before.get(iid, 0.0) + amount}
     cash_after = max(0.0, cash - amount)  # денег не хватило — считаем, что портфель пополнили
     eb, ea = profiles.exposures(w.u, before, cash), profiles.exposures(w.u, after, cash_after)
-    return {"w": w, "u": w.u, "m": w.m, "buy": iid, "row": w.u.info[iid], "before": before,
-            "after": after, "cash": cash, "amount": amount, "total_a": sum(after.values()) + cash_after, "eb": eb, "ea": ea, "div_b": diversity(w.m, eb, before),
-            "div_a": diversity(w.m, ea, after),
-            "corr": market.portfolio_corr(w.m, before, iid) if before else None}  # fmt: skip
+    return {
+        "w": w,
+        "u": w.u,
+        "m": w.m,
+        "buy": iid,
+        "row": w.u.info[iid],
+        "before": before,
+        "after": after,
+        "cash": cash,
+        "amount": amount,
+        "total_a": sum(after.values()) + cash_after,
+        "eb": eb,
+        "ea": ea,
+        "div_b": diversity(w.m, eb, before),
+        "div_a": diversity(w.m, ea, after),
+        "corr": market.portfolio_corr(w.m, before, iid) if before else None,
+    }
 
 
 def diversity(m, e: dict, positions: dict) -> dict:
@@ -144,26 +166,31 @@ def diversity(m, e: dict, positions: dict) -> dict:
     return {**d, "prices": market.equivalent(m, positions)[0] if positions else None}
 
 
-def assemble(c: dict, flags: set, judge_=None) -> VerdictResponse:
-    found = []
-    for rule in RULES:
-        out = rule(c)
-        found += out if isinstance(out, list) else [out] if out else []
-    fired = sorted((f for f in found if f.verdict), key=lambda f: PRIORITY.index(f.verdict))
+def ask(judge_, c: dict) -> judge.Judgement | None:
+    """Ответ судьи по тексту графа; при любом сбое laya — None, решают правила."""
+    if judge_ is None:
+        return None
     try:
-        j = judge_.judge(judge.graph_text(c)) if judge_ else None
-    except Exception as e:  # noqa: BLE001 — любой сбой laya: решают правила, вердикт не теряется
+        return judge_.judge(judge.graph_text(c))
+    except Exception as e:  # сбой laya не должен терять вердикт
         print(
             f"ИИ-судья недоступен ({type(e).__name__}: {e}): вердикт по правилам", file=sys.stderr
         )
-        j, judge_ = None, None
-    gray = {f.gray for f in found if f.gray}
-    verdict, echelon = judge.decide(
-        fired[0].verdict if fired else "neutral", {f.verdict for f in fired}, gray, j
+        return None
+
+
+def order(f, verdict: str) -> tuple:
+    """Порядок фактов: факты вердикта (пограничный — за обычным), затем прочие с вердиктом и без."""
+    return (
+        verdict not in (f.verdict, f.gray),
+        f.verdict is None,
+        PRIORITY.index(f.verdict or "duplicate"),
     )
-    # факты вердикта первыми (пограничный — за обычным), затем прочие факты с вердиктом и без
-    shown = [f.text for f in sorted(found, key=lambda f: (verdict not in (f.verdict, f.gray),
-             f.verdict is None, PRIORITY.index(f.verdict or "duplicate"))) if f.text]  # fmt: skip
+
+
+def wording(found: list, verdict: str, echelon: str, j) -> tuple[str, list, str]:
+    """(заголовок, факты, severity) плашки — только тексты фактов кода."""
+    shown = [f.text for f in sorted(found, key=lambda f: order(f, verdict)) if f.text]
     close = [f.text for f in found if f.rule == "close_fund" or f.gray]
     severity = SEVERITY.get(verdict, "info" if close else "none")
     if verdict == "neutral" and close:  # заголовок не спорит с пограничным фактом
@@ -174,20 +201,43 @@ def assemble(c: dict, flags: set, judge_=None) -> VerdictResponse:
         headline, facts = shown[0], shown[1 : rules.MAX_FACTS]
     if echelon == "laya_review":  # серая зона: laya за предупреждение, но не уверена
         facts = [texts.T[f"unsure_{j.verdict}"], *facts][: rules.MAX_FACTS - 1]
+    return headline, facts, severity
+
+
+def assemble(c: dict, flags: set, judge_=None) -> VerdictResponse:
+    found = []
+    for rule in RULES:
+        out = rule(c)
+        if isinstance(out, list):
+            found += out
+        elif out:
+            found.append(out)
+    fired = sorted((f for f in found if f.verdict), key=lambda f: PRIORITY.index(f.verdict))
+    j = ask(judge_, c)
+    by_rules = fired[0].verdict if fired else "neutral"
+    gray = {f.gray for f in found if f.gray}
+    verdict, echelon = judge.decide(by_rules, {f.verdict for f in fired}, gray, j)
+    headline, facts, severity = wording(found, verdict, echelon, j)
     flags = flags | {f.flag for f in found if f.flag} | flags_of(c, verdict)
     eb, ea = c["eb"], c["ea"]
+    trace = {"echelon": echelon, "rules_fired": list(dict.fromkeys(f.rule for f in found))}
+    trace |= {"laya_used": j is not None, "route": j.route if j else None, "latency_ms": 0}
     return VerdictResponse(
-        verdict=verdict, severity=severity, headline=headline, facts=facts,
+        verdict=verdict,
+        severity=severity,
+        headline=headline,
+        facts=facts,
         overlaps=[f.overlap for f in found if f.overlap],
-        factors_before=percents(eb["factors"], True), factors_after=percents(ea["factors"], True),
-        issuers_before=percents(eb["issuers"]), issuers_after=percents(ea["issuers"]),
+        factors_before=percents(eb["factors"], True),
+        factors_after=percents(ea["factors"], True),
+        issuers_before=percents(eb["issuers"]),
+        issuers_after=percents(ea["issuers"]),
         correlation_to_portfolio=None if c["corr"] is None else round(c["corr"], 2),
         diversification={"before": rounded(c["div_b"]), "after": rounded(c["div_a"])},
-        flags=sorted(flags), data_as_of=as_of(c),
-        trace={"echelon": echelon, "rules_fired": list(dict.fromkeys(f.rule for f in found)),
-               "laya_used": j is not None, "route": j.route if j else None,
-               "latency_ms": 0},
-    )  # fmt: skip
+        flags=sorted(flags),
+        data_as_of=as_of(c),
+        trace=trace,
+    )
 
 
 def flags_of(c: dict, verdict: str) -> set:
@@ -209,15 +259,22 @@ def weight_dates(c: dict, index: bool | None = None) -> list[str]:
     """Даты составов фондов портфеля после покупки: index=True — веса индексов,
     False — раскрытие УК (fund_holdings.csv), None — все."""
     u = c["u"]
-    keys = {profiles.comp_key(u.info[i]) for i in c["after"] if u.info[i]["kind"] == "etf"
-            and (index is None or (u.info[i]["role"] == "index_fund") == index)}  # fmt: skip
+    keys = {
+        profiles.comp_key(u.info[i])
+        for i in c["after"]
+        if u.info[i]["kind"] == "etf"
+        and (index is None or (u.info[i]["role"] == "index_fund") == index)
+    }
     return [u.members[k][0] for k in keys if k in u.members]
 
 
 def as_of(c: dict) -> dict:
     idx, own = weight_dates(c, True), weight_dates(c, False)
-    return {"candles": str(c["m"].dates[-1]), "index_weights": max(idx) if idx else None,
-            "fund_holdings": max(own) if own else None}  # fmt: skip
+    return {
+        "candles": str(c["m"].dates[-1]),
+        "index_weights": max(idx) if idx else None,
+        "fund_holdings": max(own) if own else None,
+    }
 
 
 def percents(shares: dict, to_100: bool = False) -> dict:
@@ -236,26 +293,3 @@ def rounded(d: dict) -> dict:
 def expected(want, judged: bool):
     """Ожидание шага демо: в серой зоне {rules, human} — без судьи правила, с судьёй человек."""
     return (want["human"] if judged else want["rules"]) if isinstance(want, dict) else want
-
-
-def run_case(engine: Engine, case: dict):
-    """Прогнать кейс из tests/cases.toml: (ответ, список расхождений с ожиданием).
-    В серой зоне без судьи ожидание — rules_verdict, с судьёй — метка человека verdict."""
-    positions = [{"instrument_id": i, "value_rub": v} for i, v in case["portfolio"].items()]
-    req = VerdictRequest(portfolio={"positions": positions, "cash_rub": case["cash"]},
-                         operation="buy", instrument_id=case["buy"], amount_rub=case["amount"])  # fmt: skip
-    resp = engine.verdict(req)
-    want = (
-        case.get("verdict", "*")
-        if engine.judge
-        else case.get("rules_verdict", case.get("verdict", "*"))
-    )
-    problems = []
-    if want != "*" and resp.verdict not in ([want] if isinstance(want, str) else want):
-        problems.append(f"вердикт {resp.verdict}, ожидался {want}")
-    problems += [f"нет флага {f}" for f in case.get("flags", []) if f not in resp.flags]
-    said = " ".join([resp.headline, *resp.facts]).lower()
-    problems += [
-        f"нет текста «{t}»" for t in case.get("facts_contain", []) if t.lower() not in said
-    ]
-    return resp, problems

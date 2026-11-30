@@ -6,16 +6,15 @@ import pytest
 from conftest import FakeServer, client
 
 from factorminus import db, labeler, synth, wording
-from factorminus.engine import Engine, run_case
-from factorminus.contract import VerdictRequest
+from factorminus.contract import buy_request
+from factorminus.engine import Engine
 
 CASES = tomllib.loads((Path(__file__).parent / "cases.toml").read_text())["case"]
 
 
 def synth_conn():
     conn = db.connect(":memory:")
-    synth.write(conn)
-    labeler.label_all(conn, labeler.FakeLabeler(), synth=True)
+    labeler.write_synth(conn)
     return conn
 
 
@@ -25,10 +24,21 @@ def engine():
 
 
 def ask(engine, portfolio, buy, cash=0, amount=50_000, operation="buy"):
-    positions = [{"instrument_id": i, "value_rub": v} for i, v in portfolio.items()]
-    return engine.verdict(VerdictRequest.model_validate({
-        "portfolio": {"positions": positions, "cash_rub": cash},
-        "operation": operation, "instrument_id": buy, "amount_rub": amount}))  # fmt: skip
+    req = buy_request(portfolio, cash, buy, amount)
+    return engine.verdict(req.model_copy(update={"operation": operation}))
+
+
+def run_case(engine, case):
+    """Кейс из cases.toml: (ответ, расхождения с ожиданием)."""
+    resp = ask(engine, case["portfolio"], case["buy"], case["cash"], case["amount"])
+    want = case.get("verdict", "*")
+    problems = []
+    if want != "*" and resp.verdict not in ([want] if isinstance(want, str) else want):
+        problems.append(f"вердикт {resp.verdict}, ожидался {want}")
+    problems += [f"нет флага {f}" for f in case.get("flags", []) if f not in resp.flags]
+    said = " ".join([resp.headline, *resp.facts]).lower()
+    problems += [f"нет «{t}»" for t in case.get("facts_contain", []) if t.lower() not in said]
+    return resp, problems
 
 
 def test_cases_two_runs(engine):
@@ -77,12 +87,16 @@ def test_dividend_fund_is_close_but_not_duplicate(engine):
     assert resp.verdict != "duplicate"
     kinds = [o.kind for o in resp.overlaps if o.instrument_id == "SYN_IDXA"]
     assert "close_fund" in kinds and "hidden_duplicate" not in kinds
+    assert resp.verdict == "neutral" and resp.severity == "info"
+    assert "близок" in resp.headline and resp.headline not in resp.facts
 
 
 def test_unsure_duplicate_score_is_neutral_with_low_confidence():
     conn = synth_conn()
-    conn.execute("UPDATE laya_labels SET result_json = ? WHERE key = 'SYN_CAPF|SYN_IDXA'",
-                 (json.dumps({"score": 0.5}),))  # fmt: skip
+    conn.execute(
+        "UPDATE laya_labels SET result_json = ? WHERE key = 'SYN_CAPF|SYN_IDXA'",
+        (json.dumps({"score": 0.5}),),
+    )
     resp = ask(Engine(conn), {"SYN_IDXA": 800_000}, "SYN_CAPF", cash=200_000)
     assert resp.verdict != "duplicate" and "low_confidence" in resp.flags
 
@@ -95,14 +109,20 @@ def test_missing_paper_without_mcp_is_unavailable():
 def test_missing_paper_through_mcp_protocol():
     """Настоящий клиент MCP поверх FakeServer: путь preliminary без сети."""
     card = {"instrument": {"ticker": "SYN_GHOST", "name": "Призрак", "assetUid": "a1"}}
-    server = FakeServer({
-        "invest_get_share": lambda a: card,
-        "invest_get_asset": lambda a: {"asset": {"name": "Призрак", "brand": {"uid": "b1"}}},
-        "invest_get_brand": lambda a: {"uid": "b1", "company": "ПАО Призрак", "sector": "energy",
-                                       "description": "Нефтяная компания"},
-    })  # fmt: skip
-    resp = ask(Engine(synth_conn(), mcp=client(server)), {"SYN_SBER": 100_000}, "SYN_GHOST",
-               cash=100_000)  # fmt: skip
+    server = FakeServer(
+        {
+            "invest_get_share": lambda a: card,
+            "invest_get_asset": lambda a: {"asset": {"name": "Призрак", "brand": {"uid": "b1"}}},
+            "invest_get_brand": lambda a: {
+                "uid": "b1",
+                "company": "ПАО Призрак",
+                "sector": "energy",
+            },
+        }
+    )
+    resp = ask(
+        Engine(synth_conn(), mcp=client(server)), {"SYN_SBER": 100_000}, "SYN_GHOST", cash=100_000
+    )
     assert {"preliminary", "description_based"} <= set(resp.flags)
     assert resp.factors_after["oil_gas"] == pytest.approx(25)
 
@@ -121,8 +141,10 @@ def test_hidden_duplicate_does_not_depend_on_which_index_twin_is_held():
     noisy = conn.execute(
         "SELECT date, close FROM candles WHERE instrument_id = 'SYN_IDXB'"
     ).fetchall()
-    conn.executemany("UPDATE candles SET close = ? WHERE instrument_id = 'SYN_IDXB' AND date = ?",
-                     [(c * (1.03 if k % 3 else 0.97), d) for k, (d, c) in enumerate(noisy)])  # fmt: skip
+    conn.executemany(
+        "UPDATE candles SET close = ? WHERE instrument_id = 'SYN_IDXB' AND date = ?",
+        [(c * (1.03 if k % 3 else 0.97), d) for k, (d, c) in enumerate(noisy)],
+    )
     e = Engine(conn)
     via_a = ask(e, {"SYN_IDXA": 800_000}, "SYN_CAPF", cash=200_000).verdict
     via_b = ask(e, {"SYN_IDXB": 800_000}, "SYN_CAPF", cash=200_000).verdict
@@ -144,12 +166,6 @@ def test_hidden_duplicate_does_not_raise_issuer_diversity(engine):
     """Фонд без состава — не новый эмитент: иначе покупка скрытого дубля «улучшает» диверсификацию."""
     d = ask(engine, {"SYN_IDXA": 800_000}, "SYN_CAPF", cash=200_000).diversification
     assert d["after"].issuers <= d["before"].issuers
-
-
-def test_neutral_with_close_fund_says_so_in_headline(engine):
-    resp = ask(engine, {"SYN_IDXA": 900_000}, "SYN_DIVF", cash=100_000)
-    assert resp.verdict == "neutral" and resp.severity == "info"
-    assert "близок" in resp.headline and resp.headline not in resp.facts
 
 
 def test_same_issuer_pair_gives_no_shock_fact(engine):

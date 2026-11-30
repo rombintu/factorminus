@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from factorminus import market
-from factorminus.contract import VerdictRequest
+from factorminus.contract import buy_request
 from factorminus.engine import Engine
 
 G = tomllib.loads((Path(__file__).parent / "golden_real.toml").read_text())
@@ -29,9 +29,7 @@ def issuer(u, iid):
 
 
 def ask(engine, portfolio, buy, cash=300_000):
-    positions = [{"instrument_id": i, "value_rub": v} for i, v in portfolio.items()]
-    return engine.verdict(VerdictRequest(portfolio={"positions": positions, "cash_rub": cash},
-                                         operation="buy", instrument_id=buy, amount_rub=50_000))  # fmt: skip
+    return engine.verdict(buy_request(portfolio, cash, buy, 50_000))
 
 
 def test_layer1_issuers(u):
@@ -55,7 +53,7 @@ def test_layer2_index_profile_is_weighted_composition(real, u):
         "JOIN instruments i ON i.ticker = w.ticker AND i.kind = 'share' "
         "LEFT JOIN brands b ON b.uid = i.brand_uid "
         "WHERE w.index_id = 'IMOEX' AND w.date = (SELECT max(date) FROM index_weights WHERE index_id = 'IMOEX')"
-    ).fetchall()  # fmt: skip
+    ).fetchall()
     total = real.execute(
         "SELECT sum(weight) FROM index_weights WHERE index_id = 'IMOEX' "
         "AND date = (SELECT max(date) FROM index_weights WHERE index_id = 'IMOEX')"
@@ -103,8 +101,13 @@ def test_layer9_prices(engine, u):
     )
     assert strong > weak
     shares = sorted(i for i, r in u.info.items() if r["kind"] == "share")
-    high = [(a, b) for a, b in itertools.combinations(shares, 2) if issuer(u, a) != issuer(u, b)
-            and ((market.pair(w.m, a, b) or {}).get("corr") or 0) >= G["prices"]["max_unlinked_share_corr"]]  # fmt: skip
+    high = [
+        (a, b)
+        for a, b in itertools.combinations(shares, 2)
+        if issuer(u, a) != issuer(u, b)
+        and ((market.pair(w.m, a, b) or {}).get("corr") or 0)
+        >= G["prices"]["max_unlinked_share_corr"]
+    ]
     assert high == []
 
 

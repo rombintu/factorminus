@@ -11,15 +11,13 @@ WORST_SHARE = 0.05  # худшие дни рынка: 5% будней с сам�
 WORST_SINCE = "2020-01-01"  # с 2020 года в выборку входят ковид, 2022 год и ставка 21%
 MIN_WORST = 20  # меньше 20 общих худших дней — доля совместных падений ничего не значит
 
-# Эпизоды для реальных данных (для синтетики — synth.EXPECTED["shocks"]).
+# Эпизоды для реальных данных (для синтетики — synth.EXPECTED["shocks"]): (название, начало, конец).
 EPISODES = [
-    {"id": "covid_2020", "start": "2020-02-20", "end": "2020-03-18", "why": "ковид"},
-    {"id": "feb_2022", "start": "2022-02-16", "end": "2022-02-24", "why": "начало СВО"},
-    {"id": "mob_2022", "start": "2022-09-16", "end": "2022-09-28", "why": "мобилизация"},
-    {"id": "rate_2024", "start": "2024-05-17", "end": "2024-12-18", "why": "ставка 21%"},
+    ("в марте 2020", "2020-02-20", "2020-03-18"),  # ковид
+    ("в феврале 2022", "2022-02-16", "2022-02-24"),  # начало СВО
+    ("в сентябре 2022", "2022-09-16", "2022-09-28"),  # мобилизация
+    ("в 2024 году", "2024-05-17", "2024-12-18"),  # ставка 21%
 ]
-EPISODE_NAMES = {"feb_2022": "в феврале 2022", "covid_2020": "в марте 2020",
-                 "mob_2022": "в сентябре 2022", "rate_2024": "в 2024 году"}  # fmt: skip
 
 # --- Дубль фондов (R1, R2) ---
 DUP_CORR = 0.95  # фонды на один индекс: 0,985–0,988; активные и дивидендные — 0,95–0,96
@@ -68,20 +66,37 @@ RATE_SENSITIVE = {
 
 # Факторы профиля и их названия на плашке.
 FACTORS = {
-    "oil_gas": "нефть и газ", "finance": "банки и финансы", "materials": "металлы и сырьё",
-    "tech": "технологии", "consumer": "потребительский сектор", "telecom": "телеком",
-    "utilities": "электроэнергетика", "real_estate": "девелопмент",
-    "industrials": "промышленность и транспорт", "health_care": "здравоохранение",
-    "gold": "золото", "rate": "ставка (облигации)", "cash_like": "денежный рынок",
-    "other": "прочее", "cash": "деньги",
-}  # fmt: skip
+    "oil_gas": "нефть и газ",
+    "finance": "банки и финансы",
+    "materials": "металлы и сырьё",
+    "tech": "технологии",
+    "consumer": "потребительский сектор",
+    "telecom": "телеком",
+    "utilities": "электроэнергетика",
+    "real_estate": "девелопмент",
+    "industrials": "промышленность и транспорт",
+    "health_care": "здравоохранение",
+    "gold": "золото",
+    "rate": "ставка (облигации)",
+    "cash_like": "денежный рынок",
+    "other": "прочее",
+    "cash": "деньги",
+}
 RATE_CLUSTER_FACTORS = ("rate", "finance", "real_estate")
 
 # Сектор бренда MCP → фактор.
 SECTOR_FACTOR = {
-    "energy": "oil_gas", "financial": "finance", "materials": "materials", "it": "tech",
-    "consumer": "consumer", "telecom": "telecom", "utilities": "utilities",
-    "real_estate": "real_estate", "industrials": "industrials", "health_care": "health_care",
-    "government": "rate", "other": "other",
-}  # fmt: skip
+    "energy": "oil_gas",
+    "financial": "finance",
+    "materials": "materials",
+    "it": "tech",
+    "consumer": "consumer",
+    "telecom": "telecom",
+    "utilities": "utilities",
+    "real_estate": "real_estate",
+    "industrials": "industrials",
+    "health_care": "health_care",
+    "government": "rate",
+    "other": "other",
+}
 ROLE_FACTOR = {"gold_fund": "gold", "money_fund": "cash_like", "bond_fund": "rate", "ofz": "rate"}

@@ -39,35 +39,13 @@ def test_verdict_json_and_text(tmp_path, capsys, no_network):
     data = json.loads(capsys.readouterr().out)
     assert data["verdict"] == "duplicate" and data["trace"]["rules_fired"][0] == "same_index"
     assert cli.main(args) == 0
-    assert "Факторы:" in capsys.readouterr().out
-
-
-def test_eval_control_set(capsys, no_network):
-    assert cli.main(["eval", "--set", "control", "--cases", str(ROOT / "tests/cases.toml")]) == 0
-    out = capsys.readouterr().out
-    assert "10 из 10" in out and "p95" in out
-
-
-def test_explain_and_audit_on_synth(capsys, no_network):
-    assert cli.main(["synth"]) == 0
-    assert cli.main(["explain", "SYN_IDXA"]) == 0
-    out = capsys.readouterr().out
-    assert "composition" in out and "SYN_SBER" in out and "SYN_IDXB" in out
-    assert cli.main(["audit", "--synth"]) == 0
-    out = capsys.readouterr().out
-    assert "SYN_NEWT" in out and "SYNIDX" in out
+    assert "SYN_IDXB на 50 000 ₽ → duplicate" in capsys.readouterr().out
 
 
 def test_missing_token_is_friendly_error(capsys, no_network):
     assert cli.main(["ingest"]) == 1
     err = capsys.readouterr().err
     assert "TINVEST_TOKEN" in err and "Traceback" not in err
-
-
-def test_call_outside_whitelist_is_rejected(monkeypatch, capsys, no_network):
-    monkeypatch.setenv("TINVEST_TOKEN", "t.fake")
-    assert cli.main(["call", "invest_create_order", "{}"]) == 1
-    assert "белом списке" in capsys.readouterr().err
 
 
 def test_empty_iss_weights_is_friendly_error(monkeypatch, capsys, no_network):
@@ -81,7 +59,7 @@ def test_db_error_is_friendly_error(monkeypatch, capsys, no_network):
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(cli, "open_db", locked)
-    assert cli.main(["stats"]) == 1
+    assert cli.main(["synth"]) == 1
     err = capsys.readouterr().err
     assert "базы данных" in err and "Traceback" not in err
 
@@ -89,9 +67,16 @@ def test_db_error_is_friendly_error(monkeypatch, capsys, no_network):
 def test_no_token_in_git_files():
     files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout
     pattern = re.compile(r"t\.[A-Za-z0-9_-]{80,}")
-    leaked = [f for f in files.split() if (ROOT / f).is_file()
-              and pattern.search((ROOT / f).read_text(errors="ignore"))]  # fmt: skip
+    leaked = [
+        f
+        for f in files.split()
+        if (ROOT / f).is_file() and pattern.search((ROOT / f).read_text(errors="ignore"))
+    ]
     assert leaked == []
+
+
+BY_ID = {"idType": "INSTRUMENT_ID_TYPE_ID"}
+DAY = {"interval": "CANDLE_INTERVAL_DAY", "limit": 5, "to": "2026-11-20T00:00:00Z"}
 
 
 @pytest.mark.live
@@ -99,28 +84,32 @@ def test_no_token_in_git_files():
     "tool, args",
     [
         ("invest_find_instrument", {"query": "TMOS", "instrumentKind": "INSTRUMENT_TYPE_ETF"}),
-        ("invest_get_share", {"instrumentId": "SBER_TQBR", "idType": "INSTRUMENT_ID_TYPE_ID"}),
-        ("invest_get_etf", {"instrumentId": "TMOS_TQBR", "idType": "INSTRUMENT_ID_TYPE_ID"}),
-        ("invest_get_bond", {"instrumentId": "RU000A101012_TQCB", "idType": "INSTRUMENT_ID_TYPE_ID"}),
-        ("invest_get_currency", {"instrumentId": "USD000UTSTOM_CETS", "idType": "INSTRUMENT_ID_TYPE_ID"}),
+        ("invest_get_share", {"instrumentId": "SBER_TQBR", **BY_ID}),
+        ("invest_get_etf", {"instrumentId": "TMOS_TQBR", **BY_ID}),
+        ("invest_get_bond", {"instrumentId": "RU000A101012_TQCB", **BY_ID}),
+        ("invest_get_currency", {"instrumentId": "USD000UTSTOM_CETS", **BY_ID}),
         ("invest_get_asset", {"id": "41ee95a0-318f-49e1-bfe4-2c3f7c83fe21"}),
         ("invest_get_brand", {"id": "8be1bbf0-6035-42ec-9e02-a623887ee29e"}),
-        ("invest_get_candles", {"instrumentId": "SBER_TQBR", "interval": "CANDLE_INTERVAL_DAY",
-                                "limit": 5, "to": "2026-11-20T00:00:00Z"}),
+        ("invest_get_candles", {"instrumentId": "SBER_TQBR", **DAY}),
         ("invest_get_risk_rates", {"instrumentId": ["SBER_TQBR"]}),
     ],
-)  # fmt: skip
+)
 def test_live_tool_answers(monkeypatch, tool, args):
     monkeypatch.chdir(ROOT)  # токен из .env в корне репозитория
     client = mcp.Mcp(config.token(), config.mcp_url())
     assert client.call(tool, args)
 
 
-ISS_REPLY = {"analytics": {
-    "columns": ["indexid", "tradedate", "ticker", "shortnames", "secids", "weight"],
-    "data": [["IMOEX", "2026-11-25", "SBER", "Сбербанк", "SBER", 14.82],
-             ["IMOEX", "2026-11-25", "LKOH", "ЛУКОЙЛ", "LKOH", 13.1],
-             ["IMOEX", "2026-11-25", "OTHER", "Прочие", "OTHER", 72.08]]}}  # fmt: skip
+ISS_REPLY = {
+    "analytics": {
+        "columns": ["indexid", "tradedate", "ticker", "shortnames", "secids", "weight"],
+        "data": [
+            ["IMOEX", "2026-11-25", "SBER", "Сбербанк", "SBER", 14.82],
+            ["IMOEX", "2026-11-25", "LKOH", "ЛУКОЙЛ", "LKOH", 13.1],
+            ["IMOEX", "2026-11-25", "OTHER", "Прочие", "OTHER", 72.08],
+        ],
+    }
+}
 
 
 def test_iss_weights_parsed_in_percent():
@@ -134,8 +123,8 @@ def test_iss_weights_parsed_in_percent():
 @pytest.mark.parametrize("loaded, code", [(0, 1), (3, 0)])
 def test_ingest_exit_code(monkeypatch, capsys, no_network, loaded, code):
     monkeypatch.setenv("TINVEST_TOKEN", "t.fake")
-    summary = {"instruments": loaded, "brands": 0, "candles": 0, "errors": ["GONE_TQBR: нет"],
-               "seconds": 0}  # fmt: skip
+    summary = dict.fromkeys(("brands", "candles", "seconds"), 0)
+    summary |= {"instruments": loaded, "errors": ["GONE_TQBR: нет"]}
     monkeypatch.setattr(cli.ingest, "run", lambda *a, **kw: summary)
     assert cli.main(["ingest", "--only", "SBER_TQBR"]) == code
     assert "GONE_TQBR: нет" in capsys.readouterr().out

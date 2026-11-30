@@ -51,41 +51,12 @@ def factor(f: str, capital: bool = False) -> str:
     return name[:1].upper() + name[1:] if capital else name
 
 
-def change(before: float | None, after: float | None, fmt=pct) -> str:
-    show = lambda x: "—" if x is None else fmt(x)  # noqa: E731
-    return f"{show(before)} → {show(after)}"
-
-
-def render_details(resp, short_history: list[str] = ()) -> list[str]:
-    """Доли до и после, эмитенты, пересечения, диверсификация — для раскрытия плашки."""
-    lines = ["Факторы:"]
-    keys = sorted({*resp.factors_before, *resp.factors_after},
-                  key=lambda k: -resp.factors_after.get(k, 0))  # fmt: skip
-    for k in keys:
-        lines.append(
-            f"  {factor(k)}: {change(resp.factors_before.get(k, 0), resp.factors_after.get(k, 0))}"
-        )
-    top = sorted(resp.issuers_after.items(), key=lambda kv: -kv[1])[:5]
-    if top:
-        lines.append("Эмитенты (сквозь фонды):")
-        lines += [f"  {k}: {change(resp.issuers_before.get(k, 0), v)}" for k, v in top]
-    for o in resp.overlaps:
-        corr = f", корреляция {num(o.correlation)}" if o.correlation is not None else ""
-        lines.append(f"Пересечение {o.kind}: {o.instrument_id}{corr}")
-    if resp.diversification:
-        b, a = resp.diversification["before"], resp.diversification["after"]
-        lines.append("Диверсификация (эквивалент независимых частей):")
-        for key, name in (
-            ("factors", "по факторам"),
-            ("issuers", "по эмитентам"),
-            ("prices", "по ценам"),
-        ):
-            fmt = lambda x: num(x, 1)  # noqa: E731
-            lines.append(f"  {name}: {change(getattr(b, key), getattr(a, key), fmt)}")
-    if short_history:
-        lines.append(
-            "Не вошли в расчёт по ценам (меньше 120 будней истории): " + ", ".join(short_history)
-        )
-    if resp.correlation_to_portfolio is not None:
-        lines.append(f"Корреляция с портфелем: {num(resp.correlation_to_portfolio)}")
-    return lines
+def change(before: float | None, after: float | None, digits: int | None = None) -> str:
+    """«до → после»: проценты, а с digits — число с этим числом знаков; нет значения — «—»."""
+    shown = []
+    for x in (before, after):
+        if x is None:
+            shown.append("—")
+        else:
+            shown.append(pct(x) if digits is None else num(x, digits))
+    return " → ".join(shown)
