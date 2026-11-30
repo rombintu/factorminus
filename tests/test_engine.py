@@ -7,7 +7,8 @@ from conftest import FakeServer, client
 
 from factorminus import db, labeler, synth, wording
 from factorminus.contract import buy_request
-from factorminus.engine import Engine
+from factorminus.engine import Engine, fetch_row
+from factorminus.mcp import McpError
 
 CASES = tomllib.loads((Path(__file__).parent / "cases.toml").read_text())["case"]
 
@@ -125,6 +126,28 @@ def test_missing_paper_through_mcp_protocol():
     )
     assert {"preliminary", "description_based"} <= set(resp.flags)
     assert resp.factors_after["oil_gas"] == pytest.approx(25)
+
+
+def test_engine_close_closes_mcp_client():
+    mcp = client(FakeServer({}))
+    engine = Engine(synth_conn(), mcp=mcp, worlds=(True,))
+    engine.close()
+    assert mcp.http.is_closed
+
+
+def test_fetch_row_treats_http_404_as_not_found():
+    class Mcp:
+        def call(self, tool, args):
+            if tool == "invest_get_share":
+                raise McpError("HTTP 404")
+            return {"instrument": {"ticker": "NEWF"}} if tool == "invest_get_etf" else {}
+
+    assert fetch_row(Mcp(), "NEWF")["kind"] == "etf"
+
+
+def test_engine_worlds_parameter_limits_loading():
+    engine = Engine(synth_conn(), worlds=(True,))
+    assert set(engine.worlds) == {True}  # реальный мир не строится
 
 
 def test_contract_fields(engine):

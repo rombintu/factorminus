@@ -40,8 +40,8 @@ def make_engine(conn, synth_flag: bool) -> Engine:
     if not judge.available():
         note = "ИИ-судья не подключён (uv sync --extra ml, fm judge train): вердикт по правилам"
         print(note, file=sys.stderr)
-        return Engine(conn, mcp=mcp)
-    return Engine(conn, mcp=mcp, judge=judge.LayaJudge())
+        return Engine(conn, mcp=mcp, worlds=(synth_flag,))
+    return Engine(conn, mcp=mcp, judge=judge.LayaJudge(), worlds=(synth_flag,))
 
 
 def cmd_judge(args) -> int:
@@ -90,10 +90,10 @@ def cmd_demo(args) -> int:
     with contextlib.closing(open_db()) as conn:
         if synth_flag:
             labeler.write_synth(conn)
-        engine = make_engine(conn, synth_flag)
-        for d in tomllib.loads(DEMO.read_text())["demo"]:
-            if (d["set"] == "synth") == synth_flag:
-                misses += demo_steps(engine, d)
+        with contextlib.closing(make_engine(conn, synth_flag)) as engine:
+            for d in tomllib.loads(DEMO.read_text())["demo"]:
+                if (d["set"] == "synth") == synth_flag:
+                    misses += demo_steps(engine, d)
     return 1 if misses else 0
 
 
@@ -102,7 +102,8 @@ def cmd_verdict(args) -> None:
     req = {"portfolio": folio, "operation": "buy", "instrument_id": args.buy}
     req = VerdictRequest.model_validate(req | {"amount_rub": args.amount})
     with contextlib.closing(open_db()) as conn:
-        resp = make_engine(conn, args.buy.startswith("SYN_")).verdict(req)
+        with contextlib.closing(make_engine(conn, args.buy.startswith("SYN_"))) as engine:
+            resp = engine.verdict(req)
     if args.format == "json":
         print(resp.model_dump_json(indent=2))
     else:

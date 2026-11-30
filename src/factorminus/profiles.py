@@ -15,6 +15,7 @@ class Universe(NamedTuple):
     profiles: dict  # id → (профиль {фактор: доля, сумма 1}, источник)
     members: dict  # index_id → (дата весов, {id или INDEX_REST: доля 0..1})
     groups: list  # строки groups.csv, которые можно показывать (verified=true)
+    overrides: dict  # instrument_id → {фактор: доля}: ручные профили из overrides.csv
 
 
 def read_csv(name: str) -> list[dict]:
@@ -38,7 +39,7 @@ def load(conn, synth: bool) -> Universe:
     for iid in info:
         profiles[iid] = profile(info[iid], info, members, overrides, labels)
     groups = [g for g in read_csv("groups.csv") if g["verified"] == "true"]
-    return Universe(info, profiles, members, groups)
+    return Universe(info, profiles, members, groups, overrides)
 
 
 def compositions(conn, info: dict) -> dict:

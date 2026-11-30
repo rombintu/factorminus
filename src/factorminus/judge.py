@@ -5,10 +5,10 @@ import importlib.util
 from pathlib import Path
 from typing import NamedTuple
 
-from . import facts, market, profiles, rules
+from . import config, facts, market, profiles, rules
 from .texts import num
 
-HEADS = Path("data/judge")
+HEADS = Path(config.get("FM_JUDGE_HEADS", "data/judge"))  # от текущей папки, как FM_DB
 QUESTIONS = {
     "verdict": {
         "type": "choice",

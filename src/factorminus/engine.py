@@ -40,13 +40,19 @@ def load_world(conn, synth_flag: bool, market_id: str) -> World:
 class Engine:
     """Создаётся один раз: ряды, профили, составы, группы и метки laya в памяти."""
 
-    def __init__(self, conn, mcp=None, judge=None):
+    def __init__(self, conn, mcp=None, judge=None, worlds=(True, False)):
+        """worlds — какие миры грузить: True — синтетика, False — реальная база."""
         self.mcp, self.judge = mcp, judge  # judge=None — решают правила
         self.indexes = {r[0] for r in conn.execute("SELECT id FROM instruments WHERE kind='index'")}
         self.worlds = {}
         for flag, index_id in ((True, "SYNIDX"), (False, "IMOEX")):
-            if market_id := db.market_id(conn, index_id):
+            if flag in worlds and (market_id := db.market_id(conn, index_id)):
                 self.worlds[flag] = load_world(conn, flag, market_id)
+
+    def close(self) -> None:
+        """Закрывает MCP-клиент; у офлайн-MCP синтетики закрывать нечего."""
+        if close := getattr(self.mcp, "close", None):
+            close()
 
     def verdict(self, req: VerdictRequest) -> VerdictResponse:
         started = time.perf_counter()
@@ -74,15 +80,16 @@ class Engine:
             raise ValueError(f"бумаг портфеля нет в базе: {', '.join(missing)}")
         u, extra = w.u, set()
         if iid not in u.info:
-            u = self.preliminary(iid, u)
+            u = self.preliminary(iid, u, w.labels)
             if u is None:
                 return simple("unavailable", "unavailable")
             extra = {"preliminary", "description_based"}
         judge_ = None if extra else self.judge  # бумаги не из базы в обучении судьи не было
         return assemble(context(w._replace(u=u), req, positions), extra, judge_)
 
-    def preliminary(self, iid: str, u: profiles.Universe):
-        """Бумаги нет в базе: карточка, актив и бренд из MCP. None — MCP недоступен."""
+    def preliminary(self, iid: str, u: profiles.Universe, labels: dict):
+        """Бумаги нет в базе: карточка, актив и бренд из MCP. None — MCP недоступен.
+        Ручные профили и метки описаний — как при загрузке базы."""
         if self.mcp is None:
             return None
         try:
@@ -90,7 +97,7 @@ class Engine:
         except (McpError, httpx.HTTPError, KeyError) as e:
             print(f"MCP недоступен для {iid}: {e}", file=sys.stderr)
             return None
-        profile, source = profiles.profile(row, u.info, u.members, {}, {})
+        profile, source = profiles.profile(row, u.info, u.members, u.overrides, labels)
         info, prof = {**u.info, iid: row}, {**u.profiles, iid: (profile, source)}
         return u._replace(info=info, profiles=prof)
 
@@ -102,8 +109,9 @@ def fetch_row(mcp, iid: str) -> dict:
             card = mcp.call(f"invest_get_{kind}", args)
             break
         except McpError as e:
-            if "not found" not in str(e).lower():
-                raise
+            text = str(e).lower()
+            if "not found" not in text and "http 404" not in text:
+                raise  # другая ошибка, а не «бумаги нет»
     else:
         raise McpError(f"{iid}: не найдена ни как акция, ни как фонд, ни как облигация")
     inst = card.get("instrument", card)
