@@ -1,0 +1,27 @@
+group_id,group_name,type,issuer,is_parent,stake_pct,source,as_of,verified
+syn_hold,Синт Холдинг,ownership,ПАО Синт Холдинг,true,,synth.py EXPECTED["group"],2026-11-20,true
+syn_hold,Синт Холдинг,ownership,ПАО Синтсвязь,false,,synth.py EXPECTED["group"],2026-11-20,true
+syn_hold,Синт Холдинг,ownership,ПАО Синтстрой,false,,synth.py EXPECTED["group"],2026-11-20,true
+afk_sistema,АФК Система,ownership,АФК Система,true,,https://www.kommersant.ru/top-100/sistema,2026-11-26,true
+afk_sistema,АФК Система,ownership,МТС,false,,https://www.kommersant.ru/top-100/sistema (АФК — контролирующий акционер МТС),2026-11-26,true
+afk_sistema,АФК Система,ownership,Сегежа,false,,https://www.akm.ru/press/afk_sistema_uverena_v_uspeshnosti_biznesa_segezha_grupp/ (контрольный пакет после SPO 2025),2026-11-26,true
+afk_sistema,АФК Система,ownership,МКПАО Эталон Груп,false,48.8,https://www.interfax.ru/business/1044560 (отчётность 2024; после SPO 2026 доля не уточнена),2024-12-31,true
+gazprom,Газпром,ownership,Газпром,true,,https://www.gazprom.ru/investors/,2026-11-26,true
+gazprom,Газпром,ownership,Газпром нефть,false,95.68,https://www.kommersant.ru/top-100/gazprom-neft,2026-11-26,true
+gazprom,Газпром,ownership,Мосэнерго,false,,https://energoholding.gazprom.ru/d/story/e6/486/background-press-conf-2021-05-14-ru.pdf (через Газпром энергохолдинг),2021-05-14,true
+gazprom,Газпром,ownership,Вгкорэ,false,,https://energoholding.gazprom.ru/d/story/e6/486/background-press-conf-2021-05-14-ru.pdf (ОГК-2 через Газпром энергохолдинг),2021-05-14,true
+gazprom,Газпром,ownership,ТГК-1,false,,https://energoholding.gazprom.ru/d/story/e6/486/background-press-conf-2021-05-14-ru.pdf (через Газпром энергохолдинг),2021-05-14,true
+en_plus,En+ Group,ownership,En+ Group,true,,https://www.rusal.ru/en/about,2025-12-31,true
+en_plus,En+ Group,ownership,РУСАЛ,false,56.88,https://www.rusal.ru/en/about,2025-12-31,true
+state,Компании с госучастием,state_owner,ВТБ,false,,https://www.vtb.ru/media-files/vtb.ru/sitepages/ir/information/general/godovoy_otchet_2025.pdf,2025-12-31,true
+state,Компании с госучастием,state_owner,СберБанк,false,,проверить,,false
+state,Компании с госучастием,state_owner,Газпром,false,,проверить,,false
+state,Компании с госучастием,state_owner,Роснефть,false,,проверить,,false
+state,Компании с госучастием,state_owner,Транснефть,false,,проверить,,false
+state,Компании с госучастием,state_owner,Аэрофлот,false,,проверить,,false
+state,Компании с госучастием,state_owner,РусГидро,false,,проверить,,false
+state,Компании с госучастием,state_owner,Интер РАО ЕЭС,false,,проверить,,false
+state,Компании с госучастием,state_owner,АЛРОСА,false,,проверить,,false
+state,Компании с госучастием,state_owner,Ростелеком,false,,проверить,,false
+state,Компании с госучастием,state_owner,Дом.Рф,false,,проверить,,false
+state,Компании с госучастием,state_owner,РЖД,false,,проверить,,false

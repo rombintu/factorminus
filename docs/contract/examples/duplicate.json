@@ -1,11 +1,10 @@
 {
-  "contract_version": "1.0",
+  "contract_version": "1.1",
   "verdict": "duplicate",
   "severity": "warning",
   "headline": "SBMX повторяет тот же индекс, что ваш TMOS",
   "facts": [
-    "Корреляция дневных доходностей за 12 мес: 0,92",
-    "После покупки 100% акций в портфеле — один индекс"
+    "Эквивалент независимых бумаг по факторам: 4,1 → 4,1"
   ],
   "overlaps": [
     {
@@ -16,21 +15,43 @@
     }
   ],
   "factors_before": {
-    "broad_market_ru": 90.0,
+    "oil_gas": 37.0,
+    "finance": 26.0,
+    "materials": 11.0,
+    "other": 16.0,
     "cash": 10.0
   },
   "factors_after": {
-    "broad_market_ru": 93.3,
+    "oil_gas": 38.3,
+    "finance": 27.1,
+    "materials": 11.4,
+    "other": 16.5,
     "cash": 6.7
   },
   "issuers_before": {
-    "Сбер": 13.1
+    "Сбербанк": 13.1
   },
   "issuers_after": {
-    "Сбер": 13.5
+    "Сбербанк": 13.5
   },
   "correlation_to_portfolio": 0.92,
   "flags": [],
+  "data_as_of": {
+    "candles": "2026-11-21",
+    "index_weights": "2026-11-20"
+  },
+  "diversification": {
+    "before": {
+      "factors": 4.1,
+      "issuers": 9.8,
+      "prices": 1.0
+    },
+    "after": {
+      "factors": 4.1,
+      "issuers": 9.8,
+      "prices": 1.0
+    }
+  },
   "trace": {
     "echelon": "rules",
     "rules_fired": [
@@ -38,9 +59,5 @@
     ],
     "laya_used": false,
     "latency_ms": 12
-  },
-  "data_as_of": {
-    "candles": "2026-11-21",
-    "index_weights": "2026-11-20"
   }
 }

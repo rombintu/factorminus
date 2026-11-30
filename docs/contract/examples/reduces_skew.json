@@ -1,24 +1,22 @@
 {
-  "contract_version": "1.0",
+  "contract_version": "1.1",
   "verdict": "reduces_skew",
   "severity": "positive",
-  "headline": "Покупка снижает долю нефти в портфеле с 46% до 38%",
+  "headline": "Нефть и газ: 46% → 38% портфеля",
   "facts": [
-    "Корреляция TGLD с портфелем за 12 мес: −0,05",
-    "Доля фактора «золото» станет 9%"
+    "В портфеле появляется золото",
+    "Эквивалент независимых бумаг по ценам: 1,3 → 1,6"
   ],
   "overlaps": [],
   "factors_before": {
     "oil_gas": 46.0,
-    "banks": 20.0,
-    "broad_market_ru": 28.0,
+    "finance": 48.0,
     "cash": 6.0
   },
   "factors_after": {
     "oil_gas": 38.0,
-    "banks": 17.0,
-    "broad_market_ru": 31.0,
-    "gold": 9.0,
+    "finance": 40.0,
+    "gold": 17.0,
     "cash": 5.0
   },
   "issuers_before": {
@@ -29,16 +27,30 @@
   },
   "correlation_to_portfolio": -0.05,
   "flags": [],
-  "trace": {
-    "echelon": "rules",
-    "rules_fired": [
-      "factor_skew_down"
-    ],
-    "laya_used": false,
-    "latency_ms": 15
-  },
   "data_as_of": {
     "candles": "2026-11-21",
     "index_weights": "2026-11-20"
+  },
+  "diversification": {
+    "before": {
+      "factors": 2.0,
+      "issuers": 6.0,
+      "prices": 1.3
+    },
+    "after": {
+      "factors": 2.8,
+      "issuers": 6.9,
+      "prices": 1.6
+    }
+  },
+  "trace": {
+    "echelon": "rules",
+    "rules_fired": [
+      "skew_down",
+      "new_factor",
+      "diversification"
+    ],
+    "laya_used": false,
+    "latency_ms": 15
   }
 }

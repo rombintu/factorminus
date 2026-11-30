@@ -1,0 +1,94 @@
+# Демо-портфели: только тикеры и суммы в рублях, рыночных данных нет.
+# Шаги выполняются по очереди: купленная бумага остаётся в портфеле для следующего шага.
+# expect — ожидаемый вердикт шага (для проверки вывода); "*" — любой.
+# Серая зона: { rules = вердикт без судьи, human = допустимые вердикты системы с laya }.
+
+# ---------- синтетика: fm demo, без токена и сети ----------
+
+[[demo]]
+name = "Новичок: три фонда на один индекс"
+set = "synth"
+cash = 100000
+portfolio = { SYN_IDXA = 900000 }
+steps = [["SYN_IDXB", 50000], ["SYN_CAPF", 50000]]
+expect = ["duplicate", "duplicate"]
+
+[[demo]]
+name = "Перекос в нефть"
+set = "synth"
+cash = 400000
+portfolio = { SYN_OIL1 = 100000, SYN_OIL2 = 100000, SYN_OIL3 = 100000, SYN_SBER = 200000, SYN_MET = 100000 }
+steps = [["SYN_OIL5", 50000], ["SYN_GOLD", 50000], ["SYN_OIL4", 35000]]
+# нефть от вложенных средств: 300 / 600 = 50% → 350 / 650 = 53,8% → 350 / 700 = 50% → 385 / 735 = 52,4%
+# третий шаг: нефть уже половина вложений и растёт на 2,4 п.п. — R7 (пороги ручной разметки 30.11).
+# Тот же шаг на 25 000 (+1,7 п.п.) — шум, кейс L31.
+expect = ["increases_skew", "reduces_skew", "increases_skew"]
+
+[[demo]]
+name = "Профи: Синтбанк напрямую и через фонд"
+set = "synth"
+cash = 100000
+portfolio = { SYN_IDXA = 300000, SYN_SBER = 100000, SYN_OIL1 = 60000, SYN_OIL2 = 50000, SYN_MET = 60000, SYN_TECH = 60000, SYN_HTEL = 50000, SYN_GOLD = 80000, SYN_OFZ8 = 80000, SYN_MONEY = 60000 }
+steps = [["SYN_SBER", 50000]]
+expect = ["increases_concentration"]
+
+# ---------- реальные бумаги: fm demo --real, нужна data/fm.sqlite ----------
+
+[[demo]]
+name = "Новичок: TMOS → SBMX → EQMX"
+set = "real"
+cash = 100000
+portfolio = { TMOS_TQBR = 900000 }
+steps = [["SBMX_TQBR", 50000], ["EQMX_TQBR", 50000]]
+expect = ["duplicate", "duplicate"]
+
+[[demo]]
+name = "Средний: нефть и Сбер → SNGS → TGLD"
+set = "real"
+cash = 400000
+portfolio = { LKOH_TQBR = 120000, ROSN_TQBR = 100000, TATN_TQBR = 80000, SBER_TQBR = 150000, GMKN_TQBR = 80000, MGNT_TQBR = 70000 }
+steps = [["SNGS_TQBR", 50000], ["TGLD_TQBR", 50000]]
+# нефть от вложенных средств: 300 / 600 = 50% → 350 / 650 = 53,8% → 350 / 700 = 50%
+expect = ["increases_skew", ["reduces_skew", "adds_factor"]]
+
+[[demo]]
+name = "Профи: 12 позиций → SBER → AKME"
+set = "real"
+cash = 80000
+portfolio = { TMOS_TQBR = 250000, SBER_TQBR = 120000, DIVD_TQBR = 80000, LKOH_TQBR = 60000, GMKN_TQBR = 50000, YDEX_TQBR = 50000, MGNT_TQBR = 40000, RU000A1078S8_TQCB = 50000, RU000A0JXQ44_TQCB = 40000, SU26238RMFS4_TQOB = 80000, SU26233RMFS5_TQOB = 40000, TGLD_TQBR = 60000 }
+steps = [["SBER_TQBR", 50000], ["AKME_TQBR", 50000]]
+# AKME — серая зона G1 (метка человека duplicate): с судьёй duplicate, если laya уверена,
+# иначе neutral (laya_review) с фактом о близком фонде и строкой «ИИ: похоже на дубль, но не уверен».
+expect = ["increases_concentration", { rules = "neutral", human = ["duplicate", "neutral"] }]
+
+[[demo]]
+name = "P1 накопитель с фондами"
+set = "real"
+cash = 50000
+portfolio = { TMOS_TQBR = 450000, SBER_TQBR = 150000, LKOH_TQBR = 100000, YDEX_TQBR = 80000, T_TQBR = 70000, SU26238RMFS4_TQOB = 100000 }
+steps = [["SBER_TQBR", 50000]]
+expect = ["*"]
+
+[[demo]]
+name = "P2 несколько фондов на один индекс"
+set = "real"
+cash = 0
+portfolio = { TMOS_TQBR = 300000, SBMX_TQBR = 250000, EQMX_TQBR = 150000, GAZP_TQBR = 100000, SBERP_TQBR = 100000, GMKN_TQBR = 100000 }
+steps = [["LKOH_TQBR", 80000]]
+expect = ["*"]
+
+[[demo]]
+name = "P3 дивидендщик"
+set = "real"
+cash = 100000
+portfolio = { SBER_TQBR = 140000, SBERP_TQBR = 60000, LKOH_TQBR = 140000, TATN_TQBR = 100000, ROSN_TQBR = 80000, GAZP_TQBR = 80000, MTSS_TQBR = 100000, AFKS_TQBR = 40000, TMOS_TQBR = 160000 }
+steps = [["VTBR_TQBR", 60000]]
+expect = ["*"]
+
+[[demo]]
+name = "P4 облигационщик"
+set = "real"
+cash = 200000
+portfolio = { SU26238RMFS4_TQOB = 250000, RU000A101012_TQCB = 120000, RU000A1078S8_TQCB = 100000, RU000A105SP3_TQCB = 80000, TBRU_TQBR = 200000, MTSS_TQBR = 50000 }
+steps = [["RU000A105VU7_TQCB", 70000]]
+expect = ["*"]

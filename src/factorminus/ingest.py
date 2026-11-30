@@ -9,12 +9,6 @@ from pathlib import Path
 from . import db
 
 UNIVERSE = Path(__file__).with_name("universe.csv")
-CARD_TOOLS = {
-    "share": "invest_get_share",
-    "etf": "invest_get_etf",
-    "bond": "invest_get_bond",
-    "currency": "invest_get_currency",
-}
 MAX_WINDOW_DAYS = 700  # окно from/to для дневных свечей не больше 2 лет
 RISK_BATCH = 50
 RISK_LEVEL = "STANDARD"  # уровень риска клиента для ставок, если в карточке пусто
@@ -55,13 +49,13 @@ def run(mcp, conn, rows, since="2020-01-01", log=print) -> dict:
             summary["candles"] += load_candles(mcp, conn, row["id"], since)
             summary["instruments"] += 1
             log(f"  {row['id']}: ok")
-        except Exception as e:  # noqa: BLE001 — любая ошибка бумаги идёт в сводку
+        except Exception as e:  # любая ошибка бумаги идёт в сводку
             summary["errors"].append(f"{row['id']}: {e}")
             log(f"  {row['id']}: ошибка: {e}")
         conn.commit()
     try:
         fill_risk_rates(mcp, conn, loaded)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:  # ставки риска не нужны для вердикта
         summary["errors"].append(f"ставки риска: {e}")
     conn.commit()
     summary["seconds"] = round(time.monotonic() - started, 1)
@@ -71,7 +65,7 @@ def run(mcp, conn, rows, since="2020-01-01", log=print) -> dict:
 def load_instrument(mcp, conn, row, known_brands) -> int:
     """Карточка, актив и бренд. Возвращает число новых брендов (0 или 1)."""
     args = {"instrumentId": row["id"], "idType": "INSTRUMENT_ID_TYPE_ID", "responseView": ["FULL"]}
-    card = mcp.call(CARD_TOOLS[row["kind"]], args)
+    card = mcp.call(f"invest_get_{row['kind']}", args)  # share, etf, bond, currency
     inst = card.get("instrument", card)
     asset = {}
     if inst.get("assetUid"):
@@ -83,26 +77,56 @@ def load_instrument(mcp, conn, row, known_brands) -> int:
         known_brands.add(brand_uid)
         new_brand = 1
     company = conn.execute("SELECT company FROM brands WHERE uid=?", (brand_uid,)).fetchone()
-    db.upsert(conn, "instruments", {
-        "id": row["id"], "ticker": inst.get("ticker"), "class_code": inst.get("classCode"),
-        "kind": row["kind"], "role": row["role"], "index_id": row.get("index") or None,
-        "name": inst.get("name"), "asset_name": asset.get("name"), "isin": inst.get("isin"),
-        "lot": inst.get("lot"), "currency": inst.get("currency"),
-        "asset_uid": inst.get("assetUid"), "brand_uid": brand_uid, "uid": inst.get("uid"),
-        "issuer": issuer(row, company[0] if company else None),
-        "first_candle": day(inst.get("first1dayCandleDate")), "maturity": day(inst.get("maturityDate")),
-        "dlong": num(inst.get("dlongClient")), "dshort": num(inst.get("dshortClient")),
-        "source": "mcp", "raw_json": json.dumps(card, ensure_ascii=False), "updated_at": now(),
-    })  # fmt: skip
+    found = issuer(row, company[0] if company else None)
+    db.upsert(conn, "instruments", instrument_row(row, card, asset, brand_uid, found))
     return new_brand
+
+
+def instrument_row(row: dict, card: dict, asset: dict, brand_uid, issuer_: str | None) -> dict:
+    """Строка таблицы instruments из карточки MCP и строки universe.csv."""
+    inst = card.get("instrument", card)
+    return {
+        "id": row["id"],
+        "ticker": inst.get("ticker"),
+        "class_code": inst.get("classCode"),
+        "kind": row["kind"],
+        "role": row["role"],
+        "index_id": row.get("index") or None,
+        "name": inst.get("name"),
+        "asset_name": asset.get("name"),
+        "isin": inst.get("isin"),
+        "lot": inst.get("lot"),
+        "currency": inst.get("currency"),
+        "asset_uid": inst.get("assetUid"),
+        "brand_uid": brand_uid,
+        "uid": inst.get("uid"),
+        "issuer": issuer_,
+        "first_candle": day(inst.get("first1dayCandleDate")),
+        "maturity": day(inst.get("maturityDate")),
+        "dlong": num(inst.get("dlongClient")),
+        "dshort": num(inst.get("dshortClient")),
+        "source": "mcp",
+        "raw_json": json.dumps(card, ensure_ascii=False),
+        "updated_at": now(),
+    }
 
 
 def save_index(conn, row) -> None:
     """Индекс: карточки, бренда и ставок риска нет, только строка и свечи."""
-    db.upsert(conn, "instruments", {
-        "id": row["id"], "ticker": row["id"].split("_")[0], "kind": "index", "role": row["role"],
-        "index_id": row["index"], "name": row["note"], "source": "mcp", "updated_at": now(),
-    })  # fmt: skip
+    db.upsert(
+        conn,
+        "instruments",
+        {
+            "id": row["id"],
+            "ticker": row["id"].split("_")[0],
+            "kind": "index",
+            "role": row["role"],
+            "index_id": row["index"],
+            "name": row["note"],
+            "source": "mcp",
+            "updated_at": now(),
+        },
+    )
 
 
 def issuer(row, company: str | None) -> str | None:
@@ -113,12 +137,21 @@ def issuer(row, company: str | None) -> str | None:
 
 def save_brand(conn, brand: dict) -> None:
     b = brand.get("brand", brand)
-    db.upsert(conn, "brands", {
-        "uid": b["uid"], "name": b.get("name"), "company": b.get("company"),
-        "sector": b.get("sector") or None, "description": b.get("description"),
-        "country": b.get("countryOfRisk"), "source": "mcp",
-        "raw_json": json.dumps(brand, ensure_ascii=False), "updated_at": now(),
-    })  # fmt: skip
+    db.upsert(
+        conn,
+        "brands",
+        {
+            "uid": b["uid"],
+            "name": b.get("name"),
+            "company": b.get("company"),
+            "sector": b.get("sector") or None,
+            "description": b.get("description"),
+            "country": b.get("countryOfRisk"),
+            "source": "mcp",
+            "raw_json": json.dumps(brand, ensure_ascii=False),
+            "updated_at": now(),
+        },
+    )
 
 
 def load_candles(mcp, conn, iid: str, since: str) -> int:
@@ -150,9 +183,13 @@ def fill_risk_rates(mcp, conn, ids: list[str]) -> None:
             conn.execute(
                 "UPDATE instruments SET uid = coalesce(uid, ?), dlong = coalesce(dlong, ?), "
                 "dshort = coalesce(dshort, ?) WHERE id = ?",
-                (r.get("instrumentUid") or None, level_rate(r.get("longRiskRates")),
-                 level_rate(r.get("shortRiskRates")), iid),
-            )  # fmt: skip
+                (
+                    r.get("instrumentUid") or None,
+                    level_rate(r.get("longRiskRates")),
+                    level_rate(r.get("shortRiskRates")),
+                    iid,
+                ),
+            )
 
 
 def level_rate(rates) -> float | None:

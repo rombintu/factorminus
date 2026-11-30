@@ -1,4 +1,6 @@
-.PHONY: lint test demo docker
+.PHONY: lint test demo docker live demo-ai
+SHELL := /bin/bash
+.SHELLFLAGS := -o pipefail -c  # код выхода fm demo не теряется в конвейере
 
 lint:
 	uv run ruff check
@@ -10,6 +12,19 @@ test:
 demo:
 	uv run fm demo
 
+# Вывод проверяется: первая плашка первого демо-портфеля — duplicate.
 docker:
 	docker build -t factorminus .
-	docker run --rm factorminus fm demo
+	docker run --rm factorminus fm demo | tee /dev/stderr | awk '/^== /{n++} n==1' | grep -q '→ duplicate'
+
+# Настоящие T-Bank и ISS: нужен токен и data/fm.sqlite. В CI не запускается.
+live:
+	uv run fm check
+	uv run pytest -m live
+	uv run pytest -m realdata
+
+# ИИ-судья локально: laya, головы (обучение ~45 мин, если голов ещё нет), демо на реальной базе.
+demo-ai:
+	uv sync --extra ml
+	test -f data/judge/manifest.json || uv run fm judge train
+	uv run fm demo --real

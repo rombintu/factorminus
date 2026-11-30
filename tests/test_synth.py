@@ -59,8 +59,10 @@ def test_sectors_and_special_papers(conn):
     banks = np.mean([returns(conn, i)[1] for i in E["banks"]], axis=0)
     basket = (np.mean(oil, axis=0) + banks) / 2
     assert corr(returns(conn, E["dividend_fund"])[1], basket) > 0.85
-    brands = {i: conn.execute("SELECT brand_uid FROM instruments WHERE id=?", (i,)).fetchone()[0]
-              for i in E["same_brand"]}  # fmt: skip
+    brands = {
+        i: conn.execute("SELECT brand_uid FROM instruments WHERE id=?", (i,)).fetchone()[0]
+        for i in E["same_brand"]
+    }
     assert len(set(brands.values())) == 1
     market = returns(conn, E["index_twins"][0])[1]
     assert corr(returns(conn, E["gold"])[1], market) <= E["gold_max_market_corr"]

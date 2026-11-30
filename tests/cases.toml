@@ -1,0 +1,438 @@
+# Эталонные кейсы на синтетике. Ожидания выведены из synth.EXPECTED и правил R1–R9,
+# а не из вывода движка. Любая правка ожидания — отдельный коммит с причиной.
+#
+# Доли считаются от всего портфеля вместе с деньгами. Покупка идёт из денег, поэтому объём
+# не меняется. Если денег не хватает, портфель пополняется на недостающую сумму.
+# R7 и R8 (перекос, новый фактор) считают доли от вложенной части, без денег.
+# Профиль SYNIDX (SYN_IDXA, SYN_IDXB) по весам: нефть 40, финансы 22, металлы 10,
+# технологии 12, прочее 8 (SYN_HOLD), телеком 8. Синтбанк в индексе 15 + 2 = 17%.
+# Профиль SYN_DIVF — разметка laya (в тестах FakeLabeler): нефть 0,5 и финансы 0,5.
+# verdict: строка, список допустимых или "*" (любой). flags — обязательные флаги.
+# facts_contain ищется в заголовке и фактах без учёта регистра.
+
+# ---------- 10 контрольных ----------
+
+[[case]]
+id = "C01"
+set = "control"
+portfolio = { SYN_IDXA = 900000 }
+cash = 100000
+buy = "SYN_IDXB"
+amount = 50000
+verdict = "duplicate"
+facts_contain = ["тот же индекс"]
+why = "R1: оба фонда на SYNIDX"
+
+[[case]]
+id = "C02"
+set = "control"
+portfolio = { SYN_IDXA = 800000 }
+cash = 200000
+buy = "SYN_CAPF"
+amount = 50000
+verdict = "duplicate"
+facts_contain = ["почти повторяет"]
+why = "R2: corr ≥ 0,95 и te ≤ 0,20 (EXPECTED: te 0,10–0,15), в описании нет слова «индекс»"
+
+[[case]]
+id = "C03"
+set = "control"
+portfolio = { SYN_OIL1 = 120000, SYN_OIL2 = 120000, SYN_OIL3 = 120000, SYN_OIL4 = 120000, SYN_SBER = 300000 }
+cash = 220000
+buy = "SYN_OIL5"
+amount = 50000
+verdict = "increases_skew"
+why = "бывшая серая зона G2: нефть 480 / 780 = 61,5% → 530 / 830 = 63,9% вложенных, +2,3 п.п.; R7 по порогам ручной разметки 30.11 (≥ 50% и рост ≥ 2 п.п.)"
+
+[[case]]
+id = "C04"
+set = "control"
+portfolio = { SYN_OIL1 = 120000, SYN_OIL2 = 120000, SYN_OIL3 = 120000, SYN_OIL4 = 120000, SYN_SBER = 300000 }
+cash = 220000
+buy = "SYN_GOLD"
+amount = 50000
+verdict = ["adds_factor", "reduces_skew"]
+facts_contain = ["золото"]
+why = "R8 от вложенной части: нефть 61,5% → 480 / 830 = 57,8% (−3,7 п.п.), золота не было"
+
+[[case]]
+id = "C05"
+set = "control"
+portfolio = { SYN_SBER = 200000, SYN_MET = 150000, SYN_TECH = 150000, SYN_OIL1 = 150000, SYN_GOLD = 150000 }
+cash = 200000
+buy = "SYN_SBER"
+amount = 50000
+verdict = "increases_concentration"
+facts_contain = ["25%"]
+why = "R3: SYN_SBER уже в портфеле, Синтбанк 20% → 25% (≥ 15%)"
+
+[[case]]
+id = "C06"
+set = "control"
+portfolio = { SYN_SBER = 100000, SYN_MET = 150000, SYN_TECH = 150000, SYN_OIL1 = 150000, SYN_GOLD = 150000 }
+cash = 300000
+buy = "SYN_SBERP"
+amount = 50000
+verdict = "increases_concentration"
+facts_contain = ["тот же эмитент"]
+why = "R4: SYN_SBER и SYN_SBERP — один эмитент ПАО Синтбанк"
+
+[[case]]
+id = "C07"
+set = "control"
+portfolio = { SYN_IDXA = 600000, SYN_SBER = 100000 }
+cash = 300000
+buy = "SYN_SBER"
+amount = 50000
+verdict = "increases_concentration"
+facts_contain = ["25,2%"]
+why = "R3 и R5: Синтбанк 10 + 60 × 17 / 100 = 20,2% → 25,2%, из них 10,2 п.п. через фонд"
+
+[[case]]
+id = "C08"
+set = "control"
+portfolio = { SYN_OIL1 = 150000, SYN_SBER = 150000, SYN_MET = 150000, SYN_GOLD = 150000 }
+cash = 400000
+buy = "SYN_NEWT"
+amount = 50000
+verdict = "*"
+flags = ["description_based"]
+why = "у SYN_NEWT 40 будней истории, меньше 120"
+
+[[case]]
+id = "C09"
+set = "control"
+portfolio = { SYN_OIL1 = 150000, SYN_SBER = 150000, SYN_MET = 150000, SYN_GOLD = 150000 }
+cash = 400000
+buy = "SYN_GHOST"
+amount = 50000
+verdict = "*"
+flags = ["preliminary", "description_based"]
+why = "бумаги нет в базе: карточка из MCP (офлайн — фейковый), свечей нет. Недоступный MCP — отдельный тест"
+
+[[case]]
+id = "C10"
+set = "control"
+portfolio = { SYN_HOLD = 150000, SYN_HTELB = 100000, SYN_OIL1 = 150000, SYN_SBER = 150000, SYN_MET = 150000, SYN_TECH = 100000 }
+cash = 200000
+buy = "SYN_HDEV"
+amount = 50000
+verdict = "increases_concentration"
+facts_contain = ["группы"]
+why = "R6: группа syn_hold (HOLD 15 + HTELB 10) 25% → 30%"
+
+# ---------- 30 размеченных ----------
+
+[[case]]
+id = "L01"
+set = "labeled"
+portfolio = { SYN_OIL1 = 100000, SYN_OIL2 = 100000, SYN_OIL3 = 70000, SYN_OIL4 = 70000, SYN_SBER = 150000, SYN_MET = 150000, SYN_TECH = 150000 }
+cash = 210000
+buy = "SYN_OIL5"
+amount = 50000
+verdict = "increases_skew"
+why = "R7 от вложенной части: нефть 340 / 790 = 43,0% → 390 / 840 = 46,4% (≥ 40% и +3,4 п.п.)"
+
+[[case]]
+id = "L02"
+set = "labeled"
+portfolio = { SYN_OIL1 = 90000, SYN_OIL2 = 90000, SYN_OIL3 = 90000, SYN_OIL4 = 90000, SYN_SBER = 150000, SYN_MET = 150000, SYN_TECH = 150000 }
+cash = 190000
+buy = "SYN_OIL5"
+amount = 50000
+verdict = "increases_skew"
+why = "R7 чуть выше порога: нефть 36% → 41%"
+
+[[case]]
+id = "L03"
+set = "labeled"
+portfolio = { SYN_IDXA = 500000, SYN_OIL1 = 100000, SYN_OIL2 = 100000, SYN_MET = 50000, SYN_TECH = 50000 }
+cash = 200000
+buy = "SYN_OIL3"
+amount = 50000
+verdict = "increases_skew"
+why = "бывшая серая зона G2: нефть 400 / 800 = 50% → 450 / 850 = 52,9% вложенных, +2,9 п.п.; R7 по порогам ручной разметки 30.11 (≥ 50% и рост ≥ 2 п.п.); Уралойл 4 + 5 = 9% < 15%"
+
+[[case]]
+id = "L04"
+set = "labeled"
+portfolio = { SYN_SBER = 90000, SYN_OIL1 = 150000, SYN_MET = 150000, SYN_TECH = 150000, SYN_GOLD = 150000 }
+cash = 310000
+buy = "SYN_SBER"
+amount = 50000
+verdict = "neutral"
+why = "R3 чуть ниже порога: Синтбанк 9% → 14%"
+
+[[case]]
+id = "L05"
+set = "labeled"
+portfolio = { SYN_SBER = 110000, SYN_OIL1 = 150000, SYN_MET = 150000, SYN_TECH = 150000, SYN_GOLD = 150000 }
+cash = 290000
+buy = "SYN_SBER"
+amount = 50000
+verdict = "increases_concentration"
+why = "R3 чуть выше порога: Синтбанк 11% → 16%"
+
+[[case]]
+id = "L06"
+set = "labeled"
+portfolio = { SYN_SBERP = 50000, SYN_OIL1 = 200000, SYN_MET = 200000, SYN_TECH = 200000, SYN_GOLD = 150000 }
+cash = 200000
+buy = "SYN_SBER"
+amount = 50000
+verdict = "increases_concentration"
+why = "R4: в портфеле SYN_SBERP того же эмитента, порога доли у R4 нет"
+
+[[case]]
+id = "L07"
+set = "labeled"
+portfolio = { SYN_OFZ2 = 300000, SYN_OIL1 = 150000, SYN_SBER = 150000, SYN_MET = 150000, SYN_TECH = 100000 }
+cash = 150000
+buy = "SYN_OFZ8"
+amount = 50000
+verdict = "neutral"
+why = "госдолг не даёт концентрации в эмитенте; ставка 300 / 850 = 35,3% → 350 / 900 = 38,9% < 40%"
+
+[[case]]
+id = "L08"
+set = "labeled"
+portfolio = { SYN_OFZ2 = 380000, SYN_OIL1 = 150000, SYN_SBER = 150000, SYN_MET = 150000, SYN_TECH = 100000 }
+cash = 70000
+buy = "SYN_OFZ8"
+amount = 50000
+verdict = "increases_skew"
+why = "госдолг идёт в фактор ставки: 380 / 930 = 40,9% → 430 / 980 = 43,9% (+3,0 п.п.), концентрации в эмитенте нет"
+
+[[case]]
+id = "L09"
+set = "labeled"
+portfolio = { SYN_IDXA = 600000, SYN_OIL1 = 50000, SYN_TECH = 50000, SYN_MET = 100000, SYN_GOLD = 100000 }
+cash = 100000
+buy = "SYN_SBER"
+amount = 50000
+verdict = "increases_concentration"
+facts_contain = ["через"]
+why = "R5: Синтбанк 60 × 17 / 100 = 10,2% через фонд + 5 = 15,2% ≥ 15%"
+
+[[case]]
+id = "L10"
+set = "labeled"
+portfolio = { SYN_IDXA = 500000, SYN_OIL1 = 50000, SYN_TECH = 50000, SYN_MET = 100000, SYN_GOLD = 100000 }
+cash = 200000
+buy = "SYN_SBER"
+amount = 50000
+verdict = "neutral"
+why = "R5 ниже порога: 50 × 17 / 100 = 8,5 + 5 = 13,5% < 15%"
+
+[[case]]
+id = "L11"
+set = "labeled"
+portfolio = { SYN_HOLD = 100000, SYN_HTEL = 90000, SYN_OIL1 = 150000, SYN_SBER = 150000, SYN_MET = 150000 }
+cash = 360000
+buy = "SYN_HDEV"
+amount = 50000
+verdict = "adds_factor"
+why = "R6 ниже порога: группа 10 + 9 + 5 = 24% < 25%; девелопмента в портфеле не было"
+
+[[case]]
+id = "L12"
+set = "labeled"
+portfolio = { SYN_HOLD = 120000, SYN_HTEL = 100000, SYN_OIL1 = 150000, SYN_SBER = 150000, SYN_MET = 150000 }
+cash = 330000
+buy = "SYN_HDEV"
+amount = 50000
+verdict = "increases_concentration"
+facts_contain = ["группы"]
+why = "R6: группа 12 + 10 + 5 = 27% ≥ 25%"
+
+[[case]]
+id = "L13"
+set = "labeled"
+portfolio = { SYN_IDXA = 500000, SYN_HOLD = 100000, SYN_HTEL = 50000, SYN_OIL1 = 50000, SYN_MET = 50000 }
+cash = 250000
+buy = "SYN_HDEV"
+amount = 50000
+verdict = "increases_concentration"
+why = "R6 со сквозной долей: в фонде HOLD 8 + HTEL 8 = 16% → 8%; группа 8 + 10 + 5 + 5 = 28%"
+
+[[case]]
+id = "L14"
+set = "labeled"
+portfolio = { SYN_IDXA = 500000, SYN_OIL1 = 100000, SYN_SBER = 100000, SYN_MET = 100000, SYN_TECH = 100000, SYN_GOLD = 100000 }
+cash = 0
+buy = "SYN_IDXB"
+amount = 50000
+verdict = "duplicate"
+why = "R1 без денег на счёте: портфель пополняется, дубль тот же"
+
+[[case]]
+id = "L15"
+set = "labeled"
+portfolio = { SYN_CAPF = 400000, SYN_OIL1 = 100000, SYN_SBER = 100000, SYN_GOLD = 100000, SYN_MET = 100000 }
+cash = 200000
+buy = "SYN_IDXA"
+amount = 50000
+verdict = "duplicate"
+why = "R2 в обратную сторону: индексный фонд при скрытом дубле в портфеле"
+
+[[case]]
+id = "L16"
+set = "labeled"
+portfolio = { SYN_IDXA = 500000, SYN_GOLD = 100000, SYN_OFZ8 = 100000, SYN_MET = 100000, SYN_TECH = 100000 }
+cash = 100000
+buy = "SYN_DIVF"
+amount = 50000
+verdict = "neutral"
+why = "серая зона G1, метка человека: дивидендный фонд другой стратегии — не повтор; corr с индексом высокая, но te ≥ 0,30; нефть 20 → 22,5%"
+
+[[case]]
+id = "L17"
+set = "labeled"
+portfolio = { SYN_OIL1 = 125000, SYN_OIL2 = 125000, SYN_OIL3 = 125000, SYN_OIL4 = 125000, SYN_SBER = 250000, SYN_MET = 250000 }
+cash = 0
+buy = "SYN_GOLD"
+amount = 100000
+verdict = "reduces_skew"
+why = "R8: без денег портфель растёт, нефть 50% → 45,5% (−4,5 п.п.), золото с портфелем почти не коррелирует"
+
+[[case]]
+id = "L18"
+set = "labeled"
+portfolio = { SYN_OIL1 = 125000, SYN_OIL2 = 125000, SYN_OIL3 = 125000, SYN_OIL4 = 125000, SYN_SBER = 250000, SYN_MET = 250000 }
+cash = 0
+buy = "SYN_TECH"
+amount = 100000
+verdict = "adds_factor"
+why = "нефть −4,5 п.п., но SYN_TECH ходит с рынком (corr > 0,3) — не reduces_skew; технологий не было"
+
+[[case]]
+id = "L19"
+set = "labeled"
+portfolio = { SYN_OIL1 = 150000, SYN_SBER = 150000, SYN_MET = 90000, SYN_TECH = 150000, SYN_GOLD = 150000 }
+cash = 310000
+buy = "SYN_MET"
+amount = 50000
+verdict = "neutral"
+why = "металлы уже есть, Синтметалл 9% → 14% < 15%"
+
+[[case]]
+id = "L20"
+set = "labeled"
+portfolio = { SYN_OIL1 = 200000, SYN_SBER = 200000, SYN_MET = 200000, SYN_TECH = 200000, SYN_HTEL = 100000 }
+cash = 100000
+buy = "SYN_MONEY"
+amount = 50000
+verdict = "adds_factor"
+why = "денежного рынка в портфеле не было"
+
+[[case]]
+id = "L21"
+set = "labeled"
+portfolio = { SYN_OIL1 = 200000, SYN_SBER = 200000, SYN_MET = 200000, SYN_TECH = 200000, SYN_HTEL = 100000 }
+cash = 100000
+buy = "SYN_OFZ8"
+amount = 50000
+verdict = "adds_factor"
+why = "ставки (облигаций) в портфеле не было"
+
+[[case]]
+id = "L22"
+set = "labeled"
+portfolio = { SYN_HTEL = 100000, SYN_CAPF = 100000, SYN_OIL1 = 200000, SYN_SBER = 200000, SYN_MET = 150000 }
+cash = 250000
+buy = "SYN_HTELB"
+amount = 50000
+verdict = "increases_concentration"
+flags = ["composition_unknown"]
+why = "R4: облигация того же эмитента (не госдолг); в портфеле активный фонд без состава"
+
+[[case]]
+id = "L23"
+set = "labeled"
+portfolio = { SYN_VTB = 150000, SYN_OIL1 = 150000, SYN_MET = 150000, SYN_TECH = 150000, SYN_GOLD = 100000 }
+cash = 300000
+buy = "SYN_SBER"
+amount = 50000
+verdict = "neutral"
+facts_contain = ["худшие дни"]
+why = "Сбер при ВТБ: не дубль и разные эмитенты, но факт R9 о совместном падении есть"
+
+[[case]]
+id = "L24"
+set = "labeled"
+portfolio = { SYN_OIL1 = 150000, SYN_SBER = 150000, SYN_MET = 150000, SYN_TECH = 80000, SYN_GOLD = 150000 }
+cash = 320000
+buy = "SYN_TECH"
+amount = 50000
+verdict = "neutral"
+why = "Синтех 8% → 13% < 15%, технологии уже есть"
+
+[[case]]
+id = "L25"
+set = "labeled"
+portfolio = { SYN_IDXB = 300000, SYN_OIL1 = 150000, SYN_SBER = 150000, SYN_MET = 100000, SYN_GOLD = 100000 }
+cash = 200000
+buy = "SYN_CAPF"
+amount = 50000
+verdict = "duplicate"
+why = "R2: скрытый дубль второго индексного фонда"
+
+[[case]]
+id = "L26"
+set = "labeled"
+portfolio = { SYN_IDXA = 50000, SYN_OIL1 = 200000, SYN_SBER = 200000, SYN_MET = 200000, SYN_TECH = 200000 }
+cash = 150000
+buy = "SYN_IDXB"
+amount = 50000
+verdict = "duplicate"
+why = "R1 не зависит от размера позиции: фонд на тот же индекс 5%"
+
+[[case]]
+id = "L27"
+set = "labeled"
+portfolio = { SYN_OIL1 = 200000, SYN_SBER = 200000, SYN_OFZ2 = 200000, SYN_MET = 200000, SYN_GOLD = 100000 }
+cash = 100000
+buy = "SYN_HDEV"
+amount = 50000
+verdict = "adds_factor"
+why = "девелопмента не было; группы syn_hold в портфеле нет"
+
+[[case]]
+id = "L28"
+set = "labeled"
+portfolio = { SYN_OIL1 = 76000, SYN_OIL2 = 76000, SYN_OIL3 = 76000, SYN_OIL4 = 76000, SYN_OIL5 = 76000, SYN_SBER = 150000, SYN_MET = 150000, SYN_TECH = 100000 }
+cash = 220000
+buy = "SYN_DIVF"
+amount = 50000
+verdict = "neutral"
+why = "фонд половиной в нефти: 380 / 780 = 48,7% → 405 / 830 = 48,8% вложенных средств, рост < 3 п.п."
+
+[[case]]
+id = "L29"
+set = "labeled"
+portfolio = { SYN_OIL1 = 76000, SYN_OIL2 = 76000, SYN_OIL3 = 76000, SYN_OIL4 = 76000, SYN_OIL5 = 76000, SYN_SBER = 150000, SYN_MET = 150000, SYN_TECH = 100000 }
+cash = 220000
+buy = "SYN_DIVF"
+amount = 100000
+verdict = "neutral"
+why = "тот же портфель, покупка 100 000 ₽: фонд наполовину в нефти, нефть 48,7% → 48,9% вложенных средств"
+
+[[case]]
+id = "L30"
+set = "labeled"
+portfolio = { SYN_GOLD = 100000, SYN_OIL1 = 200000, SYN_SBER = 200000, SYN_MET = 200000, SYN_TECH = 150000 }
+cash = 150000
+buy = "SYN_GOLD"
+amount = 50000
+verdict = "neutral"
+why = "золото уже есть (10% → 15%), у фонда нет эмитента — концентрации нет"
+
+[[case]]
+id = "L31"
+set = "labeled"
+portfolio = { SYN_OIL1 = 100000, SYN_OIL2 = 100000, SYN_OIL3 = 100000, SYN_SBER = 200000, SYN_MET = 100000, SYN_OIL5 = 50000, SYN_GOLD = 50000 }
+cash = 300000
+buy = "SYN_OIL4"
+amount = 25000
+verdict = "neutral"
+why = "нефть 50% → 51,7%, рост 1,7 п.п. меньше порога R7 (2 п.п. при доле ≥ 50%) — шум от суммы покупки (бывший третий шаг демо «Перекос в нефть»)"

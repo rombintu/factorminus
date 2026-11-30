@@ -18,8 +18,10 @@ def fetch_weights(transport=None) -> list[tuple]:
     columns, data = block.get("columns"), block.get("data")
     if not columns or not data:
         raise config.ConfigError("ISS вернул неожиданную структуру ответа (нет analytics.data)")
-    return [("IMOEX", r["tradedate"], r["ticker"], float(r["weight"]))
-            for r in (dict(zip(columns, row)) for row in data)]  # fmt: skip
+    return [
+        ("IMOEX", r["tradedate"], r["ticker"], float(r["weight"]))
+        for r in (dict(zip(columns, row)) for row in data)
+    ]
 
 
 def save_weights(conn, rows: list[tuple]) -> int:

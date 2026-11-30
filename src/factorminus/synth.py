@@ -7,17 +7,37 @@ from datetime import UTC, date, datetime, timedelta
 
 import numpy as np
 
+from .mcp import McpError
+
 SEED = 42
 DAYS = 1500
 END = date(2026, 11, 20)  # фиксированная дата: одинаковый seed даёт одинаковые данные
 SHOCKS = [(60, 30), (560, 20), (1150, 150)]  # (первый торговый день, длина)
-VOL = {"market": 0.009, "oil": 0.011, "banks": 0.01, "metals": 0.012, "tech": 0.014,
-       "rate": 0.0012, "gold": 0.009, "group": 0.01}  # fmt: skip
+VOL = {
+    "market": 0.009,
+    "oil": 0.011,
+    "banks": 0.01,
+    "metals": 0.012,
+    "tech": 0.014,
+    "rate": 0.0012,
+    "gold": 0.009,
+    "group": 0.01,
+}
 
 # бренд: (название, компания, сектор, описание)
 BRANDS = {
-    "oil1": ("Синтнефть", "ПАО Синтнефть", "energy", "Добыча и переработка нефти в Западной Сибири."),
-    "oil2": ("Северный баррель", "ПАО Северный баррель", "energy", "Нефтяная компания полного цикла."),
+    "oil1": (
+        "Синтнефть",
+        "ПАО Синтнефть",
+        "energy",
+        "Добыча и переработка нефти в Западной Сибири.",
+    ),
+    "oil2": (
+        "Северный баррель",
+        "ПАО Северный баррель",
+        "energy",
+        "Нефтяная компания полного цикла.",
+    ),
     "oil3": ("Уралойл", "ПАО Уралойл", "energy", "Добыча нефти и газового конденсата."),
     "oil4": ("Каспий Петро", "ПАО Каспий Петро", "energy", "Морская добыча нефти на шельфе."),
     "oil5": ("Тайга Энерджи", "ПАО Тайга Энерджи", "energy", "Независимый производитель нефти."),
@@ -29,51 +49,68 @@ BRANDS = {
     "hold": ("Синт Холдинг", "ПАО Синт Холдинг", "other", "Диверсифицированный холдинг."),
     "htel": ("Синтсвязь", "ПАО Синтсвязь", "telecom", "Мобильный оператор, дочка Синт Холдинга."),
     "hdev": ("Синтстрой", "ПАО Синтстрой", "real_estate", "Девелопер, дочка Синт Холдинга."),
-    "idxa": ("Синт Индекс Рынка", "УК Альфа-Синт", "other",
-             "Биржевой фонд повторяет индекс SYNIDX: крупнейшие компании Синт-рынка."),
-    "idxb": ("Индекс Синт-биржи", "УК Бета-Синт", "other",
-             "Фонд отслеживает индекс Синт-биржи и вкладывает в его акции."),
-    "capf": ("Лидеры капитала", "УК Гамма-Синт", "other",
-             "Фонд вкладывает в акции двенадцати крупнейших компаний страны пропорционально "
-             "их капитализации."),
-    "divf": ("Дивидендный поток", "УК Дельта-Синт", "other",
-             "Активный фонд дивидендных акций: нефтяные компании и банки."),
+    "idxa": (
+        "Синт Индекс Рынка",
+        "УК Альфа-Синт",
+        "other",
+        "Биржевой фонд повторяет индекс SYNIDX: крупнейшие компании Синт-рынка.",
+    ),
+    "idxb": (
+        "Индекс Синт-биржи",
+        "УК Бета-Синт",
+        "other",
+        "Фонд отслеживает индекс Синт-биржи и вкладывает в его акции.",
+    ),
+    "capf": (
+        "Лидеры капитала",
+        "УК Гамма-Синт",
+        "other",
+        "Фонд вкладывает в акции двенадцати крупнейших компаний страны пропорционально "
+        "их капитализации.",
+    ),
+    "divf": (
+        "Дивидендный поток",
+        "УК Дельта-Синт",
+        "other",
+        "Активный фонд дивидендных акций: нефтяные компании и банки.",
+    ),
     "gold": ("Синт Золото", "УК Альфа-Синт", "other", "Фонд на физическое золото."),
     "money": ("Синт Ликвидность", "УК Бета-Синт", "other", "Фонд денежного рынка: сделки РЕПО."),
     "ofz": ("Минфин Синт", "Минфин Синт", "government", "Государственные облигации."),
-}  # fmt: skip
-
-# id: (бренд, kind, role, название); все id получают префикс SYN_
-PAPERS = {
-    "OIL1": ("oil1", "share", "share", "Синтнефть"),
-    "OIL2": ("oil2", "share", "share", "Северный баррель"),
-    "OIL3": ("oil3", "share", "share", "Уралойл"),
-    "OIL4": ("oil4", "share", "share", "Каспий Петро"),
-    "OIL5": ("oil5", "share", "share", "Тайга Энерджи"),
-    "SBER": ("sber", "share", "share", "Синтбанк"),
-    "SBERP": ("sber", "share", "share", "Синтбанк — привилегированные акции"),
-    "VTB": ("vtb", "share", "share", "Госбанк Синт"),
-    "MET": ("met", "share", "share", "Синтметалл"),
-    "TECH": ("tech", "share", "share", "Синтех"),
-    "NEWT": ("newt", "share", "share", "Нейросинт"),
-    "HOLD": ("hold", "share", "share", "Синт Холдинг"),
-    "HTEL": ("htel", "share", "share", "Синтсвязь"),
-    "HDEV": ("hdev", "share", "share", "Синтстрой"),
-    "HTELB": ("htel", "bond", "corp_bond", "Синтсвязь БО-01"),
-    "IDXA": ("idxa", "etf", "index_fund", "Синт Индекс Рынка"),
-    "IDXB": ("idxb", "etf", "index_fund", "Индекс Синт-биржи"),
-    "CAPF": ("capf", "etf", "active_fund", "Лидеры капитала"),
-    "DIVF": ("divf", "etf", "active_fund", "Дивидендный поток"),
-    "GOLD": ("gold", "etf", "gold_fund", "Синт Золото"),
-    "MONEY": ("money", "etf", "money_fund", "Синт Ликвидность"),
-    "OFZ2": ("ofz", "bond", "ofz", "ОФЗ-Синт 2 года"),
-    "OFZ8": ("ofz", "bond", "ofz", "ОФЗ-Синт 8 лет"),
-    "MARKET": (None, "index", "market", "Синт-индекс SYNIDX"),  # рынок: доходность индекса
 }
-WEIGHTS = {"OIL1": 14, "OIL2": 10, "OIL3": 8, "OIL4": 5, "OIL5": 3, "SBER": 15, "SBERP": 2,
-           "VTB": 5, "MET": 10, "TECH": 12, "HOLD": 8, "HTEL": 8}  # fmt: skip
+
+# id: (бренд, kind, role, название, вес в SYNIDX, %); все id получают префикс SYN_
+PAPERS = {
+    "OIL1": ("oil1", "share", "share", "Синтнефть", 14),
+    "OIL2": ("oil2", "share", "share", "Северный баррель", 10),
+    "OIL3": ("oil3", "share", "share", "Уралойл", 8),
+    "OIL4": ("oil4", "share", "share", "Каспий Петро", 5),
+    "OIL5": ("oil5", "share", "share", "Тайга Энерджи", 3),
+    "SBER": ("sber", "share", "share", "Синтбанк", 15),
+    "SBERP": ("sber", "share", "share", "Синтбанк — привилегированные акции", 2),
+    "VTB": ("vtb", "share", "share", "Госбанк Синт", 5),
+    "MET": ("met", "share", "share", "Синтметалл", 10),
+    "TECH": ("tech", "share", "share", "Синтех", 12),
+    "NEWT": ("newt", "share", "share", "Нейросинт", 0),
+    "HOLD": ("hold", "share", "share", "Синт Холдинг", 8),
+    "HTEL": ("htel", "share", "share", "Синтсвязь", 8),
+    "HDEV": ("hdev", "share", "share", "Синтстрой", 0),
+    "HTELB": ("htel", "bond", "corp_bond", "Синтсвязь БО-01", 0),
+    "IDXA": ("idxa", "etf", "index_fund", "Синт Индекс Рынка", 0),
+    "IDXB": ("idxb", "etf", "index_fund", "Индекс Синт-биржи", 0),
+    "CAPF": ("capf", "etf", "active_fund", "Лидеры капитала", 0),
+    "DIVF": ("divf", "etf", "active_fund", "Дивидендный поток", 0),
+    "GOLD": ("gold", "etf", "gold_fund", "Синт Золото", 0),
+    "MONEY": ("money", "etf", "money_fund", "Синт Ликвидность", 0),
+    "OFZ2": ("ofz", "bond", "ofz", "ОФЗ-Синт 2 года", 0),
+    "OFZ8": ("ofz", "bond", "ofz", "ОФЗ-Синт 8 лет", 0),
+    "MARKET": (None, "index", "market", "Синт-индекс SYNIDX", 0),  # рынок: доходность индекса
+}
+WEIGHTS = {k: v[4] for k, v in PAPERS.items() if v[4]}  # состав индекса SYNIDX
 MATURITY = {"OFZ2": "2028-11-20", "OFZ8": "2034-11-20", "HTELB": "2029-06-01"}
 SHORT_HISTORY = 40
+# Шум фондов к индексу: ошибка слежения в коридорах EXPECTED["twin_te"] и ["dividend_min_te"].
+NOISE = {"IDXB": 0.0031, "CAPF": 0.0034, "DIVF": 0.008}
 
 
 def trading_days() -> list[str]:
@@ -90,6 +127,9 @@ EXPECTED = {
     "market": "SYN_MARKET",
     "index_twins": ["SYN_IDXA", "SYN_IDXB"],
     "twin_min_corr": 0.95,
+    "twin_te": (0.10, 0.15),  # ошибка слежения дублей, как у реальных EQMX/TMOS (0,16–0,18)
+    "dividend_min_te": 0.30,  # дивидендный фонд не дубль индекса, как DIVD/TMOS (0,31),
+    "dividend_min_corr": 0.95,  # но близок к нему по корреляции, как DIVD/TMOS (0,95)
     "hidden_duplicate": "SYN_CAPF",  # тот же индекс, но без слова «индекс»
     "dividend_fund": "SYN_DIVF",
     "dividend_mix": {"oil": 35, "banks": 35, "market": 30},
@@ -112,6 +152,33 @@ EXPECTED = {
 }
 
 
+# Бумага, которой нет в базе: её карточку отдаёт OfflineMcp (путь preliminary без сети).
+GHOST = {
+    "instrument": {"ticker": "SYN_GHOST", "name": "Синт Призрак", "assetUid": "SYN_ASSET_GHOST"},
+    "asset": {"name": "Синтетический актив «Синт Призрак»", "brand": {"uid": "SYN_BRAND_GHOST"}},
+    "brand": {
+        "uid": "SYN_BRAND_GHOST",
+        "name": "Синт Призрак",
+        "company": "ПАО Синт Призрак",
+        "sector": "it",
+        "description": "Облачные сервисы, IPO в этом году.",
+    },
+}
+
+
+class OfflineMcp:
+    """Заменяет MCP для синтетики: знает только SYN_GHOST, на остальное — McpError."""
+
+    def call(self, tool: str, args: dict):
+        if args.get("instrumentId") == "SYN_GHOST" and tool == "invest_get_share":
+            return {"instrument": GHOST["instrument"]}
+        if tool == "invest_get_asset" and args.get("id") == "SYN_ASSET_GHOST":
+            return {"asset": GHOST["asset"]}
+        if tool == "invest_get_brand" and args.get("id") == "SYN_BRAND_GHOST":
+            return GHOST["brand"]
+        raise McpError(f"{tool}: not found")
+
+
 def simulate(seed: int = SEED) -> dict[str, np.ndarray]:
     """Дневные лог-доходности всех бумаг (ключ без префикса SYN_)."""
     rng = np.random.default_rng(seed)
@@ -120,16 +187,15 @@ def simulate(seed: int = SEED) -> dict[str, np.ndarray]:
     for start, n in SHOCKS:
         shock[start : start + n] = True
     f["market"] = np.where(shock, rng.normal(-0.006, 0.05, DAYS), f["market"])
-    stress = np.where(shock, rng.normal(0, 0.025, DAYS), 0.0)  # системный стресс банков
 
     def stock(beta, noise, **loads):
         r = beta * f["market"] + rng.normal(0.0003, noise, DAYS)
         return r + sum(g * f[k] for k, g in loads.items())
 
     r = {f"OIL{i}": stock(0.8, 0.011, oil=1.0) for i in range(1, 6)}
-    r["SBER"] = stock(1.1, 0.012, banks=1.0, rate=-2) + stress
+    r["SBER"] = stock(1.1, 0.012, banks=1.0, rate=-2)
     r["SBERP"] = r["SBER"] + rng.normal(0, 0.004, DAYS)
-    r["VTB"] = stock(1.2, 0.012, banks=1.0, rate=-3) + stress
+    r["VTB"] = stock(1.2, 0.012, banks=1.0, rate=-3)
     r["MET"] = stock(0.9, 0.012, metals=1.0)
     r["TECH"] = stock(1.2, 0.014, tech=1.0)
     r["NEWT"] = stock(1.4, 0.02, tech=1.2)
@@ -140,11 +206,11 @@ def simulate(seed: int = SEED) -> dict[str, np.ndarray]:
     index = sum(w / 100 * r[p] for p, w in WEIGHTS.items())
     r["MARKET"] = index
     r["IDXA"] = index + rng.normal(0, 0.0007, DAYS)
-    r["IDXB"] = index + rng.normal(0, 0.0008, DAYS)
-    r["CAPF"] = index + rng.normal(0, 0.0012, DAYS)
+    r["IDXB"] = index + rng.normal(0, NOISE["IDXB"], DAYS)
+    r["CAPF"] = index + rng.normal(0, NOISE["CAPF"], DAYS)
     oil = np.mean([r[f"OIL{i}"] for i in range(1, 6)], axis=0)
     banks = (r["SBER"] + r["VTB"]) / 2
-    r["DIVF"] = 0.35 * oil + 0.35 * banks + 0.3 * index + rng.normal(0, 0.002, DAYS)
+    r["DIVF"] = 0.35 * oil + 0.35 * banks + 0.3 * index + rng.normal(0, NOISE["DIVF"], DAYS)
     r["GOLD"] = f["gold"] - 0.15 * f["market"] + rng.normal(0.0002, 0.003, DAYS)
     r["MONEY"] = rng.normal(0.0006, 0.00003, DAYS)
     r["OFZ2"] = -2 * f["rate"] + rng.normal(0.0003, 0.0004, DAYS)
@@ -154,8 +220,12 @@ def simulate(seed: int = SEED) -> dict[str, np.ndarray]:
 
 def write(conn, seed: int = SEED) -> dict:
     """Удалить старую синтетику и записать новую. Возвращает число строк по таблицам."""
-    for table, key in (("instruments", "id"), ("brands", "uid"), ("candles", "instrument_id"),
-                       ("index_weights", "ticker")):  # fmt: skip
+    for table, key in (
+        ("instruments", "id"),
+        ("brands", "uid"),
+        ("candles", "instrument_id"),
+        ("index_weights", "ticker"),
+    ):
         conn.execute(f"DELETE FROM {table} WHERE {key} LIKE 'SYN\\_%' ESCAPE '\\'")
     stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     for key, (name, company, sector, text) in BRANDS.items():
@@ -173,7 +243,7 @@ def write(conn, seed: int = SEED) -> dict:
 
 
 def write_paper(conn, pid: str, r: np.ndarray, stamp: str) -> int:
-    brand, kind, role, name = PAPERS[pid]
+    brand, kind, role, name, _ = PAPERS[pid]
     asset = f"Синтетический актив «{name}»"
     if role == "index_fund":
         asset = f"Паи БПИФ «{name}», индекс SYNIDX"
@@ -189,14 +259,18 @@ def write_paper(conn, pid: str, r: np.ndarray, stamp: str) -> int:
     index_id = "SYNIDX" if role in ("index_fund", "market") else None
     issuer = BRANDS[brand][1] if kind in ("share", "bond") else None
     brand_uid = f"SYN_BRAND_{brand.upper()}" if brand else None
+    row = [iid, iid, kind, role, index_id, name, asset, brand_uid, issuer, dates[0]]
     conn.execute(
         "INSERT INTO instruments (id, ticker, class_code, kind, role, index_id, name, asset_name, "
         "lot, currency, brand_uid, issuer, first_candle, maturity, source, updated_at) "
         "VALUES (?, ?, 'SYN', ?, ?, ?, ?, ?, 1, 'rub', ?, ?, ?, ?, 'synth', ?)",
-        (iid, iid, kind, role, index_id, name, asset, brand_uid, issuer, dates[0],
-         MATURITY.get(pid), stamp),
-    )  # fmt: skip
-    rows = zip([iid] * len(dates), dates, *(np.round(x, 4).tolist() for x in (open_, high, low, close)),
-               volume.tolist())  # fmt: skip
+        [*row, MATURITY.get(pid), stamp],
+    )
+    rows = zip(
+        [iid] * len(dates),
+        dates,
+        *(np.round(x, 4).tolist() for x in (open_, high, low, close)),
+        volume.tolist(),
+    )
     conn.executemany("INSERT INTO candles VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
     return len(dates)

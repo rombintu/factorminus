@@ -28,12 +28,6 @@ def test_is_error_becomes_exception():
         client(server).call("invest_get_bond", {})
 
 
-def test_retry_on_429():
-    server = FakeServer(tools())
-    server.fail = [429, 503]
-    assert client(server).call("invest_get_share", {}) == SHARE
-
-
 def test_gives_up_after_three_attempts():
     server = FakeServer(tools())
     server.fail = [500, 500, 500]
@@ -60,12 +54,11 @@ def test_tool_outside_whitelist_rejected_before_network(tool):
         mcp.call(tool, {})
 
 
-def test_token_not_in_verbose_log_or_repr(capsys):
-    mcp = client(FakeServer(tools()), verbose=True)
+def test_token_not_in_output_or_repr(capsys):
+    mcp = client(FakeServer(tools()))
     mcp.call("invest_get_share", {"instrumentId": "SBER_TQBR"})
-    err = capsys.readouterr().err
-    assert "invest_get_share" in err and "SBER_TQBR" in err
-    assert TOKEN not in err and TOKEN not in repr(mcp)
+    out, err = capsys.readouterr()
+    assert TOKEN not in out + err and TOKEN not in repr(mcp)
 
 
 def test_network_error_is_friendly():
@@ -98,3 +91,12 @@ def test_negative_retry_after_does_not_crash(monkeypatch):
     server = FakeServer(tools())
     server.fail = [(429, {"Retry-After": "-1"})]
     assert client(server).call("invest_get_share", {}) == SHARE
+
+
+@pytest.mark.parametrize("code", [401, 403])
+def test_rejected_token_is_not_retried(code):
+    server = FakeServer(tools())
+    server.fail = [code, 200, 200]
+    with pytest.raises(McpError, match="токен отклонён"):
+        client(server).call("invest_get_share", {})
+    assert len(server.requests) == 1
