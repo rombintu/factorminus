@@ -336,7 +336,8 @@ def evaluate(real_db: Path, heads: Path, controls=CONTROLS, log=print) -> dict:
     out = {"p50": times[len(times) // 2], "p95": times[int(len(times) * 0.95)], "sets": {}}
     for s in dict.fromkeys(r["set"] for r in rows):
         out["sets"][s] = metrics([r for r in rows if r["set"] == s])
-    gray = {"gray_holdout": [r for r in rows if r["set"] == "gray_holdout"],
+    held = [r for r in rows if r["set"] == "gray_holdout"]
+    gray = {"gray_holdout": held, **{f"gray_holdout {z}": [r for r in held if r["zone"] == z] for z in ("G1", "G2")},
             "эталон и демо": [r for r in rows if r["set"] in ("hand", "demo") and r["zone"]]}  # fmt: skip
     out["gray"] = {k: gray_metrics(v) for k, v in gray.items() if v}
     report(out, [r for r in rows if r["set"] == "demo"], log)
