@@ -41,13 +41,17 @@ def load_world(conn, synth_flag: bool, market_id: str) -> World:
 class Engine:
     """Создаётся один раз: ряды, профили, составы, группы и метки laya в памяти."""
 
-    def __init__(self, conn, mcp=None, judge=None):
+    def __init__(self, conn, mcp=None, judge=None, worlds=(True, False)):
         self.mcp, self.judge = mcp, judge  # judge=None — решают правила
         self.indexes = {r[0] for r in conn.execute("SELECT id FROM instruments WHERE kind='index'")}
         self.worlds = {}
         for flag, index_id in ((True, "SYNIDX"), (False, "IMOEX")):
-            if market_id := db.market_id(conn, index_id):
+            if flag in worlds and (market_id := db.market_id(conn, index_id)):
                 self.worlds[flag] = load_world(conn, flag, market_id)
+
+    def close(self):
+        if self.mcp is not None and hasattr(self.mcp, "close"):
+            self.mcp.close()
 
     def verdict(self, req: VerdictRequest) -> VerdictResponse:
         started = time.perf_counter()
@@ -75,15 +79,17 @@ class Engine:
             raise ValueError(f"бумаг портфеля нет в базе: {', '.join(missing)}")
         u, extra = w.u, set()
         if iid not in u.info:
-            u = self.preliminary(iid, u)
+            u = self.preliminary(iid, u, w.labels)
             if u is None:
                 return simple("unavailable", "unavailable")
             extra = {"preliminary", "description_based"}
-        judge_ = None if extra else self.judge  # бумаги не из базы в обучении судьи не было
-        return assemble(context(w._replace(u=u), req, positions), extra, judge_)
+        ai = None if extra else self.judge  # бумаги не из базы в обучении судьи не было
+        return assemble(context(w._replace(u=u), req, positions), extra, ai)
 
-    def preliminary(self, iid: str, u: profiles.Universe):
-        """Бумаги нет в базе: карточка, актив и бренд из MCP. None — MCP недоступен."""
+    def preliminary(self, iid: str, u: profiles.Universe, labels: dict):
+        """Бумаги нет в базе: карточка, актив и бренд из MCP. None — MCP недоступен.
+
+        Ручные профили (overrides.csv) и метки laya применяются как при обычной загрузке."""
         if self.mcp is None:
             return None
         try:
@@ -91,7 +97,7 @@ class Engine:
         except (McpError, httpx.HTTPError, KeyError) as e:
             print(f"MCP недоступен для {iid}: {e}", file=sys.stderr)
             return None
-        profile, source = profiles.profile(row, u.info, u.members, {}, {})
+        profile, source = profiles.profile(row, u.info, u.members, u.overrides, labels)
         info, prof = {**u.info, iid: row}, {**u.profiles, iid: (profile, source)}
         return u._replace(info=info, profiles=prof)
 
@@ -106,8 +112,9 @@ def fetch_row(mcp, iid: str) -> dict:
             card = mcp.call(tool, {"instrumentId": iid, "idType": "INSTRUMENT_ID_TYPE_ID"})
             break
         except McpError as e:
-            if "not found" not in str(e).lower():
-                raise
+            low = str(e).lower()
+            if "not found" not in low and "http 404" not in low:
+                raise  # другая ошибка — не «бумаги нет», её нельзя глушить
     else:
         raise McpError(f"{iid}: не найдена ни как акция, ни как фонд, ни как облигация")
     inst = card.get("instrument", card)
@@ -144,19 +151,19 @@ def diversity(m, e: dict, positions: dict) -> dict:
     return {**d, "prices": market.equivalent(m, positions)[0] if positions else None}
 
 
-def assemble(c: dict, flags: set, judge_=None) -> VerdictResponse:
+def assemble(c: dict, flags: set, ai=None) -> VerdictResponse:
     found = []
     for rule in RULES:
         out = rule(c)
         found += out if isinstance(out, list) else [out] if out else []
     fired = sorted((f for f in found if f.verdict), key=lambda f: PRIORITY.index(f.verdict))
     try:
-        j = judge_.judge(judge.graph_text(c)) if judge_ else None
+        j = ai.judge(judge.graph_text(c)) if ai else None
     except Exception as e:  # noqa: BLE001 — любой сбой laya: решают правила, вердикт не теряется
         print(
             f"ИИ-судья недоступен ({type(e).__name__}: {e}): вердикт по правилам", file=sys.stderr
         )
-        j, judge_ = None, None
+        j, ai = None, None
     gray = {f.gray for f in found if f.gray}
     verdict, echelon = judge.decide(
         fired[0].verdict if fired else "neutral", {f.verdict for f in fired}, gray, j

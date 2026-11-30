@@ -5,13 +5,18 @@ graph_text — одна функция и для обучения, и для р�
 """
 
 import importlib.util
+import threading
 from pathlib import Path
 from typing import NamedTuple
 
+from . import config
 from . import facts, market, profiles, rules
 from .texts import num
 
-HEADS = Path("data/judge")
+ROOT = Path(__file__).resolve().parents[2]
+# Головы лежат в data/ репозитория: путь не зависит от текущего каталога,
+# иначе из другой папки fm молча откатился бы на правила.
+HEADS = Path(config.get("FM_JUDGE_HEADS") or ROOT / "data" / "judge")
 QUESTIONS = {
     "verdict": {
         "type": "choice",
@@ -52,13 +57,15 @@ class LayaJudge:
 
     def __init__(self, heads: Path = HEADS):
         self.heads, self.agent = Path(heads), None
+        self._lock = threading.Lock()  # этап 3: инициализация не должна гоняться в параллельных запросах
 
     def judge(self, text: str) -> Judgement:
-        if self.agent is None:
-            import laya
+        with self._lock:
+            if self.agent is None:
+                import laya
 
-            self.agent = laya.Agent(vegaml="0.8b")
-            self.agent.load_calibration(str(self.heads))
+                self.agent = laya.Agent(vegaml="0.8b")
+                self.agent.load_calibration(str(self.heads))
         a = self.agent.predict(text, QUESTIONS)["answers"]["verdict"]
         return Judgement(a["choice"], a.get("probabilities", {}), a.get("route", "review"))
 
