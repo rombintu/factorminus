@@ -172,6 +172,8 @@ def assemble(c: dict, flags: set, judge_=None) -> VerdictResponse:
         headline, facts = texts.T["neutral"], shown[: rules.MAX_FACTS - 1]
     else:
         headline, facts = shown[0], shown[1 : rules.MAX_FACTS]
+    if echelon == "laya_review":  # серая зона: laya за предупреждение, но не уверена
+        facts = [texts.T[f"unsure_{j.verdict}"], *facts][: rules.MAX_FACTS - 1]
     flags = flags | {f.flag for f in found if f.flag} | flags_of(c, verdict)
     eb, ea = c["eb"], c["ea"]
     return VerdictResponse(

@@ -176,34 +176,25 @@ def risk(e: dict) -> dict:
 
 
 def skew_up(c):
-    """R7: крупнейший фактор после ≥ 40%, и максимум доли вырос на 3 п.п. и больше.
+    """R7: крупнейший фактор после ≥ 40%, и максимум доли вырос на 3 п.п. и больше; или лидер
+    тот же, его доля ≥ 50% и выросла на 2 п.п., или стала ≥ 75% и выросла на 1 п.п.
 
     Сравнивается максимум до и после, а не доля нового лидера: покупка, после которой
     лидер сменился, а максимум упал, перекос снижает, а не усиливает."""
     after, was = risk(c["ea"]), risk(c["eb"])
     top = max(after, key=after.get, default=None)
-    if (
-        top is None
-        or not was
-        or after[top] < R.SKEW_MAX
-        or after[top] - max(was.values()) < R.SKEW_STEP
-    ):
+    if top is None or not was:
+        return None
+    up = after[top] - was.get(top, 0.0)
+    big = top == max(was, key=was.get) and (
+        (was[top] >= R.SKEW_HALF and up >= R.SKEW_HALF_STEP)
+        or (after[top] >= R.SKEW_MOST and up >= R.SKEW_MOST_STEP)
+    )
+    if not big and (after[top] < R.SKEW_MAX or after[top] - max(was.values()) < R.SKEW_STEP):
         return None
     before = was.get(top, 0.0)
     text = render("skew_up", factor=factor(top, True), before=pct(before), after=pct(after[top]))
     return Fact("skew_up", "increases_skew", text)
-
-
-def skew_gray(c):
-    """Серая зона G2: крупнейший фактор ≥ 50% до покупки и после, рост от 1 до 3 п.п."""
-    after, was = risk(c["ea"]), risk(c["eb"])
-    top = max(was, key=was.get, default=None)
-    if top is None or was[top] < R.GRAY_SKEW_MIN or max(after, key=after.get, default=None) != top:
-        return None
-    if not R.GRAY_SKEW_STEP <= after[top] - was[top] < R.SKEW_STEP:
-        return None
-    text = render("skew_up", factor=factor(top, True), before=pct(was[top]), after=pct(after[top]))
-    return Fact("skew_gray", None, text, gray="increases_skew")
 
 
 def skew_down(c):
@@ -298,4 +289,4 @@ def state_share(c):
 
 # Порядок важен: сначала правила с вердиктом, затем факты по убыванию важности.
 RULES = [same_index, hidden_duplicate, same_instrument, same_issuer, lookthrough, group, skew_up,
-         skew_gray, skew_down, new_factor, shock_cofall, diversification, rate_cluster, state_share]  # fmt: skip
+         skew_down, new_factor, shock_cofall, diversification, rate_cluster, state_share]  # fmt: skip

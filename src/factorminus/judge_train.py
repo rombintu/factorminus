@@ -27,7 +27,7 @@ CAL = {"real": 540, "synth": 360}  # калибровка ≈ 900 строк, д
 BANDS = (0.95, 0.90)
 POOLS = {"real": 15000, "synth": 10000, "test": 400}  # пулы обучения и контроля
 SEEDS = {"real": 21, "synth": 33, "control": (201, 203), "gray": (301, 303), "split": 7}
-GRAY = {"close_fund": "G1", "skew_gray": "G2"}
+GRAY = {"close_fund": "G1"}  # G2 (skew_gray) с 30.11 — обычный R7 по порогам разметки
 GRAY_PER = 40  # случаев на зону и базу: 80 G1 + 80 G2
 GRAY_HOLDOUT = 40  # из размеченных: в отложенный контроль, остальные — в обучение
 GRAY_REPEAT = 3  # решение до оценки: 120 строк человека среди 3700 иначе теряются
@@ -266,13 +266,13 @@ def gray_sample(real_db: Path, out: Path, log=print, limit=60000) -> Path:
     for name, flag, seed in (("real", False, SEEDS["gray"][0]), ("synth", True, SEEDS["gray"][1])):
         if name not in eng:
             continue
-        got = {"G1": [], "G2": []}
+        got = {z: [] for z in GRAY.values()}
         for r in itertools.islice(portfolios(eng[name], flag, seed, forbid), limit):
             if r["zone"] and r["cls"] == "neutral" and len(got[r["zone"]]) < GRAY_PER:
                 got[r["zone"]].append({**r, "src": name})
             if all(len(v) == GRAY_PER for v in got.values()):
                 break
-        log(f"{name}: G1 {len(got['G1'])}, G2 {len(got['G2'])}")
+        log(f"{name}: " + ", ".join(f"{z} {len(v)}" for z, v in got.items()))
         for zone, part in got.items():
             blocks += [
                 gray_case(eng, r, "sample", f"{zone}-{name}-{k:02d}") for k, r in enumerate(part, 1)
@@ -280,10 +280,7 @@ def gray_sample(real_db: Path, out: Path, log=print, limit=60000) -> Path:
     blocks.append("# ---------- контроль: эталон и демо, в обучение не идут ----------")
     for r in hand + demo:
         if r["zone"]:
-            told = r["want"][0] if r["id"] in ("C03", "L03") else ""  # метки уже даны в ТЗ 2.6
-            blocks.append(
-                gray_case(eng, {**r, "src": r.get("src", "synth")}, "control", r["id"], told)
-            )
+            blocks.append(gray_case(eng, {**r, "src": r.get("src", "synth")}, "control", r["id"]))
     path = out / "gray_cases.toml"
     path.write_text("\n\n".join(blocks) + "\n")
     return path
@@ -337,7 +334,7 @@ def evaluate(real_db: Path, heads: Path, controls=CONTROLS, log=print) -> dict:
     for s in dict.fromkeys(r["set"] for r in rows):
         out["sets"][s] = metrics([r for r in rows if r["set"] == s])
     held = [r for r in rows if r["set"] == "gray_holdout"]
-    gray = {"gray_holdout": held, **{f"gray_holdout {z}": [r for r in held if r["zone"] == z] for z in ("G1", "G2")},
+    gray = {"gray_holdout": held, **{f"gray_holdout {z}": [r for r in held if r["id"].startswith(z)] for z in ("G1", "G2")},
             "эталон и демо": [r for r in rows if r["set"] in ("hand", "demo") and r["zone"]]}  # fmt: skip
     out["gray"] = {k: gray_metrics(v) for k, v in gray.items() if v}
     report(out, [r for r in rows if r["set"] == "demo"], log)

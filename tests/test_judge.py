@@ -68,23 +68,33 @@ def test_decide_gray_unsure_and_without_judge():
 
 
 C03 = ({f"SYN_OIL{i}": 120_000 for i in range(1, 5)} | {"SYN_SBER": 300_000}, "SYN_OIL5", 220_000)
+# демо «Перекос в нефть» после двух шагов: нефть 350 / 700 = 50% вложенных
+SKEW50 = {"SYN_OIL1": 100_000, "SYN_OIL2": 100_000, "SYN_OIL3": 100_000, "SYN_SBER": 200_000,
+          "SYN_MET": 100_000, "SYN_OIL5": 50_000, "SYN_GOLD": 50_000}  # fmt: skip
+SKEW76 = {f"SYN_OIL{i}": 100_000 for i in range(1, 5)} | {"SYN_SBER": 125_000}  # нефть 76,2%
 
 
 @pytest.mark.parametrize(
-    "judge_, want, severity, echelon",
+    "pos, buy, cash, amount, fired",
     [
-        (None, "neutral", "info", "rules"),
-        (judge.FakeJudge("increases_skew"), "increases_skew", "warning", "laya"),
-        (judge.FakeJudge("increases_skew", "review"), "neutral", "info", "laya_review"),
-        (judge.FakeJudge("neutral"), "neutral", "info", "laya"),
+        (C03[0], C03[1], C03[2], 50_000, True),  # 61,5% → 63,9%: ≥ 50% и рост 2,4 п.п.
+        (SKEW50, "SYN_OIL4", 300_000, 35_000, True),  # 50% → 52,4%: рост ≥ 2 п.п.
+        (SKEW50, "SYN_OIL4", 300_000, 25_000, False),  # 50% → 51,7%: шум (L31)
+        (SKEW76, "SYN_OIL5", 100_000, 25_000, True),  # 76,2% → 77,3%: ≥ 75% и рост ≥ 1 п.п.
+        (SKEW76, "SYN_OIL5", 100_000, 20_000, False),  # 76,2% → 77,1%: рост < 1 п.п.
     ],
 )
-def test_gray_g2_c03(judge_, want, severity, echelon):
-    """G2: нефть 61,5% → 63,9% вложенных — правила молчат, решает только уверенная laya."""
+def test_skew_up_thresholds_from_manual_labels(pos, buy, cash, amount, fired):
+    """G2 больше не серая зона: пороги R7 из ручной разметки 30.11, решают правила."""
+    resp = ask(Engine(synth_conn()), pos, buy, cash=cash, amount=amount)
+    assert ("skew_up" in resp.trace.rules_fired) == fired
+    assert "skew_gray" not in resp.trace.rules_fired
+
+
+def test_c03_is_skew_without_judge():
     pos, buy, cash = C03
-    resp = ask(Engine(synth_conn(), judge=judge_), pos, buy, cash=cash, amount=50_000)
-    assert (resp.verdict, resp.severity, resp.trace.echelon) == (want, severity, echelon)
-    assert "skew_gray" in resp.trace.rules_fired
+    resp = ask(Engine(synth_conn()), pos, buy, cash=cash, amount=50_000)
+    assert (resp.verdict, resp.trace.echelon) == ("increases_skew", "rules")
     assert resp.headline == "Нефть и газ: 61,5% → 63,9% вложенных средств"
 
 
@@ -99,13 +109,22 @@ def test_gray_g1_close_fund_raised_only_by_sure_judge():
         "info",
         "laya_review",
     )
+    assert unsure.headline.startswith("Фонд SYN_DIVF близок к")
+    assert unsure.facts[0] == "ИИ: похоже на дубль, но не уверен"
+    assert "ИИ:" not in " ".join(sure.facts)
 
 
-def test_g2_not_fired_below_half_or_on_regular_r7():
+def test_unsure_line_only_in_gray_review():
+    resp = ask(engine_with("neutral", "review"), {"SYN_IDXA": 900_000}, "SYN_DIVF", cash=100_000)
+    assert (resp.trace.echelon, resp.verdict) == ("laya", "neutral")
+    assert not any(f.startswith("ИИ:") for f in resp.facts)
+
+
+def test_r7_still_fires_below_half():
     l01 = {"SYN_OIL1": 100_000, "SYN_OIL2": 100_000, "SYN_OIL3": 70_000, "SYN_OIL4": 70_000,
            "SYN_SBER": 150_000, "SYN_MET": 150_000, "SYN_TECH": 150_000}  # fmt: skip
     resp = ask(Engine(synth_conn()), l01, "SYN_OIL5", cash=210_000, amount=50_000)
-    assert "skew_up" in resp.trace.rules_fired and "skew_gray" not in resp.trace.rules_fired
+    assert "skew_up" in resp.trace.rules_fired
 
 
 @pytest.mark.parametrize(
@@ -198,8 +217,8 @@ def test_labelled_keeps_rules_verdict():
         e.judge = None
         rules = ask(e, pos, buy, cash=220_000).verdict
         assert row["cls"] == judge_train.cls(rules)
-    assert row["zone"] is None and judge_train.labelled(e, {"pos": dict(C03[0]), "cash": 220_000,
-        "buy": "SYN_OIL5", "amount": 50_000})["zone"] == "G2"  # fmt: skip
+    assert row["zone"] is None and judge_train.labelled(e, {"pos": {"SYN_IDXA": 900_000}, "cash": 100_000,
+        "buy": "SYN_DIVF", "amount": 50_000})["zone"] == "G1"  # fmt: skip
 
 
 def test_split_pool_natural_calibration_and_neutral_share():
@@ -225,10 +244,10 @@ def test_gray_sample_on_synth(tmp_path, monkeypatch):
     path = judge_train.gray_sample(tmp_path / "нет.sqlite", tmp_path, log=lambda *a: None)
     cases = tomllib.loads(path.read_text())["case"]
     sample = [c for c in cases if c["set"] == "sample"]
-    assert sorted(c["zone"] for c in sample) == ["G1", "G1", "G2", "G2"]
+    assert sorted(c["zone"] for c in sample) == ["G1", "G1"]  # G2 с 30.11 — обычный R7
     assert all(c["verdict"] == "" and c["graph"].startswith("Покупка:") for c in sample)
     told = {c["id"]: c["verdict"] for c in cases if c["set"] == "control"}
-    assert told["C03"] == "increases_skew" and told["L16"] == ""
+    assert told["L16"] == "" and "C03" not in told  # C03 — обычный R7, не серая зона
 
 
 class Broken:

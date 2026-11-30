@@ -11,6 +11,7 @@ T = {
     "lookthrough": "{issuer}: {direct} напрямую и {via} через {funds}; станет {after}",
     "group": "{after} портфеля — компании группы {group}",
     "skew_up": "{factor}: {before} → {after} вложенных средств",
+    "unsure_duplicate": "ИИ: похоже на дубль, но не уверен",
     "skew_down": "{factor}: {before} → {after} вложенных средств",
     "new_factor": "В портфеле появляется фактор «{factor}»",
     "shock_cofall": "В худшие дни рынка {buy} и {other} падали вместе в {both} из {worst} случаев",
