@@ -6,6 +6,6 @@ services:
       - path: .env
         required: false
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"  # только этот ноутбук, не вся сеть
     volumes:
       - ./data:/app/data  # база, головы laya и веса модели из архива fm-data.tar.gz
