@@ -2,6 +2,12 @@
 const $ = (sel) => document.querySelector(sel);
 const COLORS = ["#1f4fa3", "#b35c00", "#1b7a1b", "#8a1c7c", "#b00020", "#00707a",
   "#5c4a00", "#3d3d99", "#6b6b6b", "#7a3b00", "#2f5d2f", "#9c2f5c", "#004c66", "#555", "#0a8a6a"];
+// Кто решил: laya решает, код проверяет её ответ по фактам.
+const WHO = {
+  laya: "решила laya",
+  laya_review: "laya не уверена — решили правила",
+  laya_unsupported: "ответ laya не подтвердился фактами — решили правила",
+};
 let factors = {};
 let demo = null;
 let step = 0;
@@ -74,8 +80,8 @@ function showPlaque(v) {
   $("#plaque").className = "plaque " + v.severity;
   $("#headline").textContent = v.headline;
   $("#facts").replaceChildren(...v.facts.slice(0, 3).map((text) => el("li", text)));
-  const who = v.trace.echelon === "laya" ? "решила laya" : "решили правила";
-  $("#who").textContent = `${who} · ${v.trace.latency_ms} мс`;
+  const who = WHO[v.trace.echelon] || "решили правила";
+  $("#who").textContent = `${who} · ${Math.round(v.trace.latency_ms)} мс`;
   const hasShares = Object.keys(v.factors_after).length > 0;
   $("#shares").hidden = !hasShares;
   if (!hasShares) return;

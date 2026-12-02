@@ -290,15 +290,17 @@ def worst_episode(c, i: str) -> str | None:
 
 
 def diversification(c):
-    """R10: эквивалент по ценам или по факторам изменился на 0,2 и больше."""
-    parts = []
-    for key, name in (("prices", "по ценам"), ("factors", "по факторам")):
-        b, a = c["div_b"][key], c["div_a"][key]
-        if b is not None and a is not None and abs(a - b) >= R.DIVERSIFICATION_STEP:
-            parts.append(f"{name}: {num(b, 1)} → {num(a, 1)}")
-    if not parts:
+    """R10: эквивалент по ценам или по факторам изменился на 0,2 и больше.
+    Фонд, который его не меняет, — тоже факт: независимых бумаг не прибавилось (дубль)."""
+    kinds = (("prices", "по ценам"), ("factors", "по факторам"))
+    pairs = [(name, c["div_b"][k], c["div_a"][k]) for k, name in kinds]
+    pairs = [(name, b, a) for name, b, a in pairs if b is not None and a is not None]
+    moved = [(name, b, a) for name, b, a in pairs if abs(a - b) >= R.DIVERSIFICATION_STEP]
+    shown = moved or (pairs if c["row"]["kind"] == "etf" else [])
+    if not shown:
         return None
-    return Fact("diversification", None, render("diversification", parts="; ".join(parts)))
+    parts = "; ".join(f"{name}: {num(b, 1)} → {num(a, 1)}" for name, b, a in shown)
+    return Fact("diversification", None, render("diversification", parts=parts))
 
 
 def rate_cluster(c):
