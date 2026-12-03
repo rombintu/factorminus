@@ -40,8 +40,7 @@ live:
 	uv run pytest -m live
 	uv run pytest -m realdata
 
-# ИИ-судья локально: laya, головы (обучение ~45 мин, если голов ещё нет), демо на реальной базе.
+# ИИ-судья локально: laya с обученными головами из пакета, демо на реальной базе.
 demo-ai:
 	uv sync --extra ml
-	test -f data/judge/manifest.json || uv run fm judge train
 	uv run fm demo --real

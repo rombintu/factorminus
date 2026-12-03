@@ -19,6 +19,7 @@ def client(tmp_path_factory):
         mp.chdir(tmp_path_factory.mktemp("serve"))
         for name in ("TINVEST_TOKEN", "FM_DB"):
             mp.delenv(name, raising=False)
+        mp.setenv("FM_JUDGE_HEADS", "no-heads")  # laya не грузится, даже если установлена
         with TestClient(api.app) as c:
             yield c
 

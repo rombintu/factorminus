@@ -24,10 +24,11 @@ def real():
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
-    """Каждый тест в пустой папке: реальный .env и data/ недоступны."""
+    """Каждый тест в пустой папке: реальный .env и data/ недоступны, laya не грузится."""
     monkeypatch.chdir(tmp_path)
     for name in ("TINVEST_TOKEN", "TINVEST_MCP_URL", "FM_DB"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("FM_JUDGE_HEADS", str(tmp_path / "no-heads"))
 
 
 class FakeServer:

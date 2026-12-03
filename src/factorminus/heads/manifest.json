@@ -1,0 +1,9 @@
+{
+  "engine_sha256": "78f96be7c6a06abb873e573fcf9e43ef467010a30c72cd6cac32538cd7078db8",
+  "files": {
+    "calibration.json": "4bf8b45ef726f8c6181d3a9e6f176c55af8bbf2028a4e4f02396ba484ac33acd",
+    "heads.npz": "1a2357267c60854dee20d3b852dd05e17ed8f2ffa2391499ebaa22db3a3afbaf"
+  },
+  "format": "laya-policy/1",
+  "model": "0.8b"
+}

@@ -1,7 +1,7 @@
 """Архив fm-data.tar.gz для показа на другом ноутбуке: make bundle.
 
-В архиве data/fm.sqlite, головы laya без логов и веса модели laya из кэша Hugging Face:
-только Qwen3.5-0.8B и vega-U той ревизии, что записана в refs/main.
+В архиве data/fm.sqlite и веса модели laya из кэша Hugging Face: только Qwen3.5-0.8B и vega-U
+той ревизии, что записана в refs/main. Обученные головы laya лежат в пакете, в архив не идут.
 """
 
 import os
@@ -9,7 +9,6 @@ import sys
 import tarfile
 from pathlib import Path
 
-HEADS = ("manifest.json", "heads.npz", "calibration.json")
 MODELS = ("models--Qwen--Qwen3.5-0.8B", "models--nandakishorm--vega-U")
 
 
@@ -29,8 +28,6 @@ def main(out: str) -> None:
     cache = hf_cache()
     with tarfile.open(out, "w:gz", dereference=True) as tar:
         tar.add("data/fm.sqlite")
-        for name in HEADS:
-            tar.add(f"data/judge/{name}")
         for repo in MODELS:
             for path in model_files(cache, repo):
                 if path.is_file():

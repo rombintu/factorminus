@@ -153,7 +153,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--format", choices=["text", "json"], default="text")
     p = add("judge", cmd_judge, "ИИ-судья: обучить головы laya или оценить на контроле")
     p.add_argument("action", choices=["train", "eval"])
-    p.add_argument("--out", default=str(judge.HEADS), help="папка голов")
+    p.add_argument("--out", default=str(judge.own_heads()), help="папка своих голов")
     p = add("serve", cmd_serve, "API и страница показа: http://127.0.0.1:8000")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)

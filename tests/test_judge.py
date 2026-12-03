@@ -161,14 +161,14 @@ def test_graph_text_fund_pairs():
 
 @pytest.mark.ml
 def test_trained_judge_on_hand_and_demo():
-    """Настоящая laya с головами из data/judge: вся система — демо без ошибок, laya одна — ≥ 85%."""
+    """Настоящая laya с головами из пакета: вся система — демо без ошибок, laya одна — ≥ 85%."""
     from conftest import REAL_DB
 
     from factorminus import judge_train
 
-    heads = REAL_DB.parent / "judge"
+    heads = judge.PACKAGED
     if not judge.available(heads):
-        pytest.skip("нет голов: fm judge train")
+        pytest.skip("laya не установлена: uv sync --extra ml")
     engines, laya = judge_train.engines(REAL_DB), judge.LayaJudge(heads)
     hand = [judge_train.judged(engines, laya, r) for r in judge_train.hand_rows(engines)[0]]
     demo = [judge_train.judged(engines, laya, r) for r in judge_train.demo_rows(engines)[0]]

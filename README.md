@@ -22,7 +22,7 @@ uv run fm check && uv run fm ingest && uv run fm weights
 
 ```bash
 git clone https://github.com/rombintu/factorminus && cd factorminus
-tar -xzf /путь/к/fm-data.tar.gz   # data/: база, головы laya, веса модели (~1,4 ГБ)
+tar -xzf /путь/к/fm-data.tar.gz   # data/: база и веса модели laya (~1,4 ГБ)
 make up                           # API и страница в Docker, laya на CPU
 open http://localhost:8000        # Linux: xdg-open; Windows: start
 ```
@@ -70,17 +70,16 @@ open http://localhost:8000        # Linux: xdg-open; Windows: start
    Поднять такой случай до `duplicate` может только уверенная laya (`auto`). Если она за дубль, но не уверена, вердикт `neutral`: на плашке факт о близком фонде и строка «ИИ: похоже на дубль, но не уверен». Метки ставит человек в `data/judge/gray_cases.toml`, 40 размеченных случаев отложены в контроль `gray_holdout`. В демо это шаг AKME в «Профи».
    Бывшая зона G2 (докупка в фактор, который уже ≥ 50% вложений) с 0.4.0 — обычное правило R7 с порогами из ручной разметки: доля ≥ 50% и рост ≥ 2 п.п., или доля ≥ 75% и рост ≥ 1 п.п.
 
-Запуск локально (в CI laya нет, там работают правила; в Docker laya ставится, головы и веса берутся из `data/`):
+Обученные головы laya лежат в пакете (`src/factorminus/heads/`, 3 МБ): обучать ничего не нужно. Базовую модель Qwen 0.8B laya скачивает сама при первом запуске (около 1,6 ГБ, один раз); без сети она берётся из архива `fm-data.tar.gz`. В CI laya нет, там работают правила.
 
 ```bash
-uv sync --extra ml         # laya, vegaml, torch (CPU)
-uv run fm judge train      # головы в data/judge/, около 45 минут
-uv run fm judge eval       # доля решений laya, точность уверенных ответов, система, правила, p95
+uv sync --extra ml         # laya, vegaml, torch
 uv run fm demo --real      # плашки с судьёй; у каждого шага видно, кто решил
-make demo-ai               # то же одной командой; обучение — только если голов ещё нет
+make demo-ai               # то же одной командой
+uv run fm judge eval       # доля решений laya, точность уверенных ответов, система, правила, p95
 ```
 
-После любой правки правил, графа или текста связей головы нужно обучить заново.
+Переобучение — только после правки правил, графа или текста связей: `uv run fm judge train` (около 45 минут, головы в `data/judge/`, они важнее голов из пакета). Чтобы новые головы работали у всех, скопируйте `manifest.json`, `heads.npz` и `calibration.json` в `src/factorminus/heads/`.
 
 Разметка описаний фондов через laya (`fm label`) удалена в 0.4.0: такие метки ухудшали точность (см. CHANGELOG, 0.2.0).
 
