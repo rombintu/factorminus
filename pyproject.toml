@@ -3,10 +3,17 @@ name = "factorminus"
 version = "0.4.0"
 description = "Фактор-минус: плашка о ложной диверсификации при покупке бумаги"
 requires-python = ">=3.12,<3.13"
-dependencies = ["httpx==0.28.1", "pydantic==2.12.5", "numpy==2.3.5", "certifi==2025.11.12"]
+dependencies = [
+    "httpx==0.28.1",
+    "pydantic==2.12.5",
+    "numpy==2.3.5",
+    "certifi==2025.11.12",
+    "fastapi==0.165.0",
+    "uvicorn==0.55.0",
+]
 
 [project.optional-dependencies]
-# ИИ-судья: uv sync --extra ml. В Docker и CI не ставится.
+# ИИ-судья: uv sync --extra ml. Ставится в образ Docker (torch только CPU), в CI — нет.
 ml = ["laya==0.5.1", "vegaml==0.17.2", "torch==2.15.0"]
 
 [project.scripts]
@@ -33,6 +40,8 @@ line-length = 100
 
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu" }]
+# vegaml 0.17.2 снят из индекса PyPI, файл по прямой ссылке ещё отдаётся
+vegaml = { url = "https://files.pythonhosted.org/packages/aa/9c/6631d3b11ee83a859f2744590540a76cf9c8cc9e7b5d0504fda5c53002d7/vegaml-0.17.2.tar.gz" }
 
 [[tool.uv.index]]
 name = "pytorch-cpu"

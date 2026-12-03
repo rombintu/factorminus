@@ -2,13 +2,16 @@
 graph_text — одна функция для обучения и для работы: обученные головы читают именно этот текст."""
 
 import importlib.util
+import os
+import threading
 from pathlib import Path
 from typing import NamedTuple
 
 from . import config, facts, market, profiles, rules
 from .texts import num
 
-HEADS = Path(config.get("FM_JUDGE_HEADS", "data/judge"))  # от текущей папки, как FM_DB
+PACKAGED = Path(__file__).with_name("heads")  # обученные головы в пакете: laya работает из коробки
+MODELS = Path("data/models")  # веса laya из архива fm-data: кэш Hugging Face без сети
 QUESTIONS = {
     "verdict": {
         "type": "choice",
@@ -36,6 +39,8 @@ class Judgement(NamedTuple):
 class FakeJudge:
     """Для тестов: заданный вердикт и route; запоминает тексты графа."""
 
+    failed = False
+
     def __init__(self, verdict: str, route: str = "auto"):
         self.verdict, self.route, self.texts = verdict, route, []
 
@@ -45,30 +50,56 @@ class FakeJudge:
 
 
 class LayaJudge:
-    """laya.Agent(vegaml="0.8b") и обученные головы; загрузка один раз, при первом вердикте."""
+    """laya.Agent(vegaml="0.8b") и обученные головы; загрузка один раз.
+    Один замок на загрузку и predict: запросы API приходят из разных потоков."""
 
-    def __init__(self, heads: Path = HEADS):
-        self.heads, self.agent = Path(heads), None
+    def __init__(self, heads: Path | None = None):
+        self.heads, self.agent = Path(heads or heads_dir()), None
         self.last = None  # последний ответ: оценка сравнивает его с итогом системы
+        self.lock = threading.Lock()
+        self.failed = False  # последний вызов laya упал: /health показывает правила
 
-    def judge(self, text: str) -> Judgement:
-        if self.agent is None:
+    def load(self) -> None:
+        with self.lock:
+            if self.agent is not None:
+                return
+            if MODELS.is_dir():
+                os.environ.setdefault("HF_HUB_CACHE", str(MODELS.resolve()))
+                os.environ.setdefault("HF_HUB_OFFLINE", "1")
             import laya
 
-            self.agent = laya.Agent(vegaml="0.8b")
-            self.agent.load_calibration(str(self.heads))
-        a = self.agent.predict(text, QUESTIONS)["answers"]["verdict"]
-        self.last = Judgement(a["choice"], a.get("probabilities", {}), a.get("route", "review"))
-        return self.last
+            agent = laya.Agent(vegaml="0.8b")
+            agent.load_calibration(str(self.heads))
+            self.agent = agent
+
+    def judge(self, text: str) -> Judgement:
+        self.load()
+        with self.lock:
+            self.failed = True
+            a = self.agent.predict(text, QUESTIONS)["answers"]["verdict"]
+            self.failed = False
+            self.last = Judgement(a["choice"], a.get("probabilities", {}), a.get("route", "review"))
+            return self.last
 
 
 def installed() -> bool:
     return importlib.util.find_spec("laya") is not None
 
 
-def available(heads: Path = HEADS) -> bool:
-    """laya установлена и головы обучены."""
-    return installed() and (Path(heads) / "manifest.json").exists()
+def own_heads() -> Path:
+    """Свои головы (fm judge train): FM_JUDGE_HEADS или data/judge от текущей папки, как FM_DB."""
+    return Path(config.get("FM_JUDGE_HEADS", "data/judge"))
+
+
+def heads_dir() -> Path:
+    """Головы для работы: свои, если обучены или заданы явно, иначе головы из пакета."""
+    own = own_heads()
+    return own if (own / "manifest.json").exists() or config.get("FM_JUDGE_HEADS") else PACKAGED
+
+
+def available(heads: Path | None = None) -> bool:
+    """laya установлена и головы есть."""
+    return installed() and (Path(heads or heads_dir()) / "manifest.json").exists()
 
 
 def p(x: float) -> str:

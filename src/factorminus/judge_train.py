@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import db, judge, labeler, synth
 from .contract import buy_request
-from .engine import Engine, expected
+from .engine import Engine, demos, expected
 
 MERGE = {"reduces_skew": "positive", "adds_factor": "positive"}
 CLASSES = ("duplicate", "increases_concentration", "increases_skew", "positive", "neutral")
@@ -122,7 +122,7 @@ def hand_rows(engines_: dict) -> tuple[list, set]:
 def demo_rows(engines_: dict) -> tuple[list, set]:
     """Шаги демо с ожиданием для судьи и наборы бумаг портфелей до и после каждого шага."""
     rows, forbid = [], set()
-    for d in tomllib.loads((ROOT / "demo.toml").read_text())["demo"]:
+    for d in demos():
         pos, cash = dict(d["portfolio"]), d["cash"]
         forbid.add(frozenset(pos))
         for (buy, amount), raw in zip(d["steps"], d["expect"]):

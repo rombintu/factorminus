@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Фактор-минус</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>Фактор-минус</h1>
+    <span id="status" class="note"></span>
+  </header>
+  <main>
+    <section>
+      <h2>Демо</h2>
+      <div id="demos"></div>
+      <button id="next" type="button" disabled>Следующий шаг</button>
+      <h2>Портфель</h2>
+      <table>
+        <thead><tr><th>Бумага</th><th>Сумма, ₽</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <button id="add" type="button">Добавить строку</button>
+      <label>Деньги, ₽ <input id="cash" type="number" min="0" step="any" value="0"></label>
+      <h2>Покупка</h2>
+      <form id="buy">
+        <input id="buy-id" list="ids" placeholder="например SYN_OIL1" required>
+        <input id="buy-sum" type="number" min="1" step="any" value="50000" required>
+        <button type="submit">Купить</button>
+      </form>
+      <p class="note">Покупка не совершается: показывается только плашка.</p>
+      <datalist id="ids"></datalist>
+    </section>
+    <section id="plaque" class="plaque none" hidden>
+      <h2 id="headline"></h2>
+      <ul id="facts"></ul>
+      <p id="who" class="note"></p>
+      <div id="shares">
+        <h3>Доли факторов</h3>
+        <div class="bar-row"><span>до</span><div id="before" class="bar"></div></div>
+        <div class="bar-row"><span>после</span><div id="after" class="bar"></div></div>
+        <div id="legend"></div>
+      </div>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

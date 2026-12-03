@@ -5,6 +5,7 @@ services:
     env_file:
       - path: .env
         required: false
+    ports:
+      - "127.0.0.1:8000:8000"  # только этот ноутбук, не вся сеть
     volumes:
-      - ./data:/app/data  # база видна на диске: data/fm.sqlite
-    command: ["fm", "demo"]
+      - ./data:/app/data  # база, головы laya и веса модели из архива fm-data.tar.gz

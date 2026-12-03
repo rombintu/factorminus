@@ -185,6 +185,16 @@ def test_fallback_profile_in_portfolio_is_low_confidence(engine):
     assert "low_confidence" in resp.flags
 
 
+def test_duplicate_fund_shows_unchanged_diversification(engine):
+    """Дубль фонда: эквивалент независимых бумаг не растёт, и это факт на плашке."""
+    resp = ask(engine, {"SYN_IDXA": 900_000}, "SYN_IDXB", cash=100_000)
+    assert resp.facts == [
+        "Эквивалент независимых бумаг по ценам: 1,0 → 1,0; по факторам: 3,5 → 3,5"
+    ]
+    stock = ask(engine, {"SYN_OIL1": 500_000}, "SYN_OIL2", cash=100_000)
+    assert "diversification" not in stock.trace.rules_fired  # у акций — только при изменении
+
+
 def test_hidden_duplicate_does_not_raise_issuer_diversity(engine):
     """Фонд без состава — не новый эмитент: иначе покупка скрытого дубля «улучшает» диверсификацию."""
     d = ask(engine, {"SYN_IDXA": 800_000}, "SYN_CAPF", cash=200_000).diversification
