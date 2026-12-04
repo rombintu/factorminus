@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import config, db, labeler, rules
-from .contract import VerdictRequest, VerdictResponse
+from .contract import VerdictRequest, VerdictResponse, buy_request
 from .engine import demos, make_engine
 
 STATIC = Path(__file__).with_name("static")
@@ -19,16 +19,28 @@ DEMO_KEYS = ("name", "set", "portfolio", "cash", "steps")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Движок создаётся один раз: синтетика пишется в базу, реальные бумаги — если они есть."""
+    """Движок создаётся один раз: синтетика пишется в базу, реальные бумаги — если они есть.
+    Прогрев — вердикт первого шага демо: первый запрос не ждёт первого predict laya."""
     with contextlib.closing(db.connect(config.db_path())) as conn:
         labeler.write_synth(conn)
-        app.state.engine = make_engine(conn)
+        engine = app.state.engine = make_engine(conn)
+    d = demos()[0]
+    engine.verdict(buy_request(d["portfolio"], d["cash"], *d["steps"][0]))
     yield
-    app.state.engine.close()
+    engine.close()
 
 
 app = FastAPI(title="Фактор-минус", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.middleware("http")
+async def no_cache(request: Request, call_next):
+    """Страница и статика сверяются с сервером: после обновления кода браузер берёт новые."""
+    resp = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        resp.headers["cache-control"] = "no-cache"
+    return resp
 
 
 @app.exception_handler(ValueError)

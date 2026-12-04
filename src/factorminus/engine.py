@@ -78,13 +78,13 @@ class Engine:
         w = self.worlds.get(iid.startswith("SYN_"))
         if w is None:
             return simple("unavailable", "unavailable")
-        missing = sorted(set(positions) - set(w.u.info))
-        if missing:
-            raise ValueError(f"бумаг портфеля нет в базе: {', '.join(missing)}")
         u, extra = w.u, set()
+        for i in sorted(set(positions) - set(u.info)):  # куплена раньше по данным MCP
+            if (u := self.preliminary(i, u, w.labels)) is None:
+                raise ValueError(f"бумаг портфеля нет в базе: {i}")
+            extra = {"preliminary"}
         if iid not in u.info:
-            u = self.preliminary(iid, u, w.labels)
-            if u is None:
+            if (u := self.preliminary(iid, u, w.labels)) is None:
                 return simple("unavailable", "unavailable")
             extra = {"preliminary", "description_based"}
         judge_ = None if extra else self.judge  # бумаги не из базы в обучении судьи не было
@@ -106,12 +106,17 @@ class Engine:
 
 
 def make_engine(conn, worlds=(True, False)) -> Engine:
-    """Движок для CLI и API. MCP для бумаг не из базы: настоящий при токене и реальной базе,
-    иначе офлайн-MCP синтетики."""
-    mcp = synth.OfflineMcp() if True in worlds else None
+    """Движок для CLI и API. MCP для бумаг не из базы: синтетика — офлайн-MCP,
+    реальные бумаги — настоящий MCP при токене и реальной базе."""
+    real = None
     if False in worlds and config.get("TINVEST_TOKEN"):
-        mcp = Mcp(config.token(), config.mcp_url())
-    return Engine(conn, mcp=mcp, judge=open_judge(), worlds=worlds)
+        real = Mcp(config.token(), config.mcp_url())
+    mcp = synth.OfflineMcp(real) if True in worlds else real
+    engine = Engine(conn, mcp=mcp, judge=open_judge(), worlds=worlds)
+    if False in worlds and False not in engine.worlds:
+        note = "Реальной базы нет, только синтетика: make data (нужен TINVEST_TOKEN в .env)"
+        print(note, file=sys.stderr)
+    return engine
 
 
 def open_judge() -> judge.LayaJudge | None:

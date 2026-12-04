@@ -1,4 +1,4 @@
-.PHONY: lint test demo docker live demo-ai up down serve bundle
+.PHONY: lint test demo docker live demo-ai up down serve bundle data
 SHELL := /bin/bash
 .SHELLFLAGS := -o pipefail -c  # код выхода fm demo не теряется в конвейере
 
@@ -17,8 +17,8 @@ docker:
 	docker build -t factorminus .
 	docker run --rm factorminus fm demo | tee /dev/stderr | awk '/^== /{n++} n==1' | grep -q '→ duplicate'
 
-# Показ: API и страница на http://localhost:8000. Без data/ — синтетика и правила,
-# с распакованным fm-data.tar.gz — реальные бумаги и laya. Образ собирается при первом запуске.
+# Показ: API и страница на http://localhost:8000. Без базы — синтетика и правила,
+# после make data или с распакованным fm-data.tar.gz — реальные бумаги. Образ собирается при первом запуске.
 up:
 	mkdir -p data
 	docker compose up -d
@@ -29,6 +29,13 @@ down:
 
 serve:
 	uv run fm serve
+
+# Реальная база data/fm.sqlite (~2 мин): бумаги и цены из T-Invest MCP по токену из .env,
+# веса IMOEX из ISS. В git база не идёт: правила MCP запрещают раздавать полученные данные.
+data:
+	uv run fm check
+	uv run fm ingest
+	uv run fm weights
 
 # Архив для другого ноутбука: база, головы laya и веса модели. Распаковать в корень клона.
 bundle:

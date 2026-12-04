@@ -32,6 +32,15 @@ portfolio = { SYN_IDXA = 300000, SYN_SBER = 100000, SYN_OIL1 = 60000, SYN_OIL2 =
 steps = [["SYN_SBER", 50000]]
 expect = ["increases_concentration"]
 
+[[demo]]
+name = "Сбой данных: новой бумаги нет в базе"
+set = "synth"
+cash = 100000
+portfolio = { SYN_IDXA = 300000, SYN_OIL1 = 100000, SYN_MET = 100000, SYN_OFZ8 = 100000 }
+# SYN_GHOST — карточка из офлайн-MCP (preliminary); SYN_IPO нет ни в базе, ни в MCP.
+steps = [["SYN_GHOST", 50000], ["SYN_IPO", 50000]]
+expect = ["neutral", "unavailable"]
+
 # ---------- реальные бумаги: fm demo --real, нужна data/fm.sqlite ----------
 
 [[demo]]

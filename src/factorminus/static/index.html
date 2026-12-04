@@ -29,15 +29,27 @@
         <input id="buy-sum" type="number" min="1" step="any" value="50000" required>
         <button type="submit">Купить</button>
       </form>
-      <p class="note">Покупка не совершается: показывается только плашка.</p>
+      <p class="note">Реальных заявок нет: «Подтвердить покупку» меняет только этот портфель.</p>
       <datalist id="ids"></datalist>
     </section>
-    <section id="plaque" class="plaque none" hidden>
-      <h2 id="headline"></h2>
-      <ul id="facts"></ul>
-      <p id="who" class="note"></p>
-      <div id="shares">
-        <h3>Доли факторов</h3>
+    <section>
+      <div id="plaque" class="plaque" hidden>
+        <h2 id="headline"></h2>
+        <ul id="facts"></ul>
+        <p id="no-block" hidden>Покупка не блокируется</p>
+        <details id="more">
+          <summary>Подробнее</summary>
+          <div id="details"></div>
+        </details>
+        <p id="who" class="note"></p>
+        <div class="actions">
+          <button id="confirm" type="button">Подтвердить покупку</button>
+          <button id="change" type="button">Изменить сумму</button>
+          <button id="refuse" type="button">Отказаться</button>
+        </div>
+      </div>
+      <div id="shares" hidden>
+        <h3 id="shares-title">Доли факторов</h3>
         <div class="bar-row"><span>до</span><div id="before" class="bar"></div></div>
         <div class="bar-row"><span>после</span><div id="after" class="bar"></div></div>
         <div id="legend"></div>

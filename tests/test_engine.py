@@ -107,6 +107,28 @@ def test_missing_paper_without_mcp_is_unavailable():
     assert (resp.verdict, resp.severity) == ("unavailable", "none")
 
 
+def test_bought_paper_not_in_db_stays_in_portfolio(engine):
+    """«Подтвердить покупку» бумаги не из базы: следующий вердикт снова берёт её из MCP."""
+    resp = ask(engine, {"SYN_SBER": 100_000, "SYN_GHOST": 50_000}, "SYN_OIL1", cash=50_000)
+    assert "preliminary" in resp.flags and resp.factors_after["tech"] > 0
+    assert ask(engine, {"SYN_GHOST": 50_000}, "SYN_IPO").verdict == "unavailable"
+    with pytest.raises(ValueError, match="SYN_NOPE"):
+        ask(engine, {"SYN_NOPE": 50_000}, "SYN_OIL1")
+
+
+def test_synth_papers_never_reach_real_mcp():
+    """С токеном синтетика по-прежнему из офлайн-MCP, реальные бумаги — из настоящего."""
+
+    class Real:
+        def call(self, tool, args):
+            return {"real": args["instrumentId"]}
+
+    mcp = synth.OfflineMcp(Real())
+    resp = ask(Engine(synth_conn(), mcp=mcp), {"SYN_SBER": 100_000}, "SYN_GHOST", cash=100_000)
+    assert "preliminary" in resp.flags
+    assert mcp.call("invest_get_share", {"instrumentId": "SBER_TQBR"}) == {"real": "SBER_TQBR"}
+
+
 def test_missing_paper_through_mcp_protocol():
     """Настоящий клиент MCP поверх FakeServer: путь preliminary без сети."""
     card = {"instrument": {"ticker": "SYN_GHOST", "name": "Призрак", "assetUid": "a1"}}
