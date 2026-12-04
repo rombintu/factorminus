@@ -112,7 +112,11 @@ def make_engine(conn, worlds=(True, False)) -> Engine:
     if False in worlds and config.get("TINVEST_TOKEN"):
         real = Mcp(config.token(), config.mcp_url())
     mcp = synth.OfflineMcp(real) if True in worlds else real
-    return Engine(conn, mcp=mcp, judge=open_judge(), worlds=worlds)
+    engine = Engine(conn, mcp=mcp, judge=open_judge(), worlds=worlds)
+    if False in worlds and False not in engine.worlds:
+        note = "Реальной базы нет, только синтетика: make data (нужен TINVEST_TOKEN в .env)"
+        print(note, file=sys.stderr)
+    return engine
 
 
 def open_judge() -> judge.LayaJudge | None:

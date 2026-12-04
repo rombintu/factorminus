@@ -232,7 +232,8 @@ async function nextStep() {
 async function init() {
   const health = await (await fetch("/health")).json();
   const judge = health.judge === "laya" ? "laya" : "правила";
-  $("#status").textContent = `судья: ${judge} · данные: ${health.worlds.join(", ")} · свечи на ${health.candles}`;
+  const hint = health.worlds.includes("real") ? "" : " · реальных бумаг нет: make data";
+  $("#status").textContent = `судья: ${judge} · данные: ${health.worlds.join(", ")} · свечи на ${health.candles}${hint}`;
   const data = await (await fetch("/v1/demo")).json();
   factors = data.factors;
   const ids = new Set();
