@@ -32,6 +32,7 @@ open http://localhost:8000        # Linux: xdg-open; Windows: start
 ```
 
 - Без архива `make up` тоже работает: синтетика и правила.
+- Веса модели в образ не входят — они в монтируемой `data/`. Образ легче и без laya/torch (только правила, судья всегда `rules`): `podman build --build-arg ML=0 -t factorminus-rules .`.
 - Docker нужно 8 ГБ памяти (Docker Desktop → Settings → Resources): модель laya на CPU в float32 доходит до 5,6 ГБ. Вердикт с laya на CPU — около 2 с; на Mac без Docker (`uv run fm serve`, MPS) — около 0,3 с.
 - Первый `make up` собирает образ и качает зависимости (~1,2 ГБ). Если на месте не будет интернета, соберите образ заранее и перенесите его: `docker save factorminus | gzip > fm-image.tar.gz`, на месте — `docker load -i fm-image.tar.gz`.
 - Нет Docker: поставьте [uv](https://docs.astral.sh/uv/), затем `uv sync --extra ml` (нужен интернет один раз) и `uv run fm serve` в корне клона с распакованным архивом → http://127.0.0.1:8000. Веса модели берутся из `data/models`, сеть не нужна.
