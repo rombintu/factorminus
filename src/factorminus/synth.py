@@ -167,9 +167,19 @@ GHOST = {
 
 
 class OfflineMcp:
-    """Заменяет MCP для синтетики: знает только SYN_GHOST, на остальное — McpError."""
+    """MCP для синтетики: знает только SYN_GHOST, на остальные SYN_* — McpError.
+    Реальные бумаги уходят в real (настоящий MCP), если он задан: синтетика не ходит в сеть."""
+
+    def __init__(self, real=None):
+        self.real = real
+
+    def close(self):
+        if self.real:
+            self.real.close()
 
     def call(self, tool: str, args: dict):
+        if self.real and not any(str(v).startswith("SYN_") for v in args.values()):
+            return self.real.call(tool, args)
         if args.get("instrumentId") == "SYN_GHOST" and tool == "invest_get_share":
             return {"instrument": GHOST["instrument"]}
         if tool == "invest_get_asset" and args.get("id") == "SYN_ASSET_GHOST":

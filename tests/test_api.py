@@ -41,6 +41,28 @@ def test_index_is_html(client):
     assert client.get("/static/app.js").status_code == 200
 
 
+def test_page_is_not_cached(client):
+    """После обновления кода браузер не держит старые app.js и style.css."""
+    for path in ("/", "/static/app.js", "/static/style.css"):
+        assert client.get(path).headers["cache-control"] == "no-cache"
+    assert "cache-control" not in client.get("/health").headers
+
+
+def test_warmup_asks_judge_before_first_request(client, monkeypatch):
+    """Прогрев при старте: первый вердикт пользователя не ждёт первого predict."""
+    fake, make = judge.FakeJudge("neutral"), api.make_engine
+    monkeypatch.setattr(client.app.state, "engine", client.app.state.engine)  # вернуть после
+
+    def with_fake(conn):
+        engine = make(conn)
+        engine.judge = fake
+        return engine
+
+    monkeypatch.setattr(api, "make_engine", with_fake)
+    with TestClient(api.app):
+        assert len(fake.texts) == 1
+
+
 def test_demo_lists_synth_portfolios(client):
     body = client.get("/v1/demo").json()
     assert [d["name"] for d in body["demos"]] == [d["name"] for d in SYNTH_DEMOS]

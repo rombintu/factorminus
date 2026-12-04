@@ -47,7 +47,15 @@ td input { width: 15rem; }
 .plaque.positive { border-color: #1b7a1b; background: #ebf7eb; }
 .plaque.info { border-color: #1f4fa3; background: #eaf0fb; }
 .plaque.error { border-color: #111; background: #f2f2f2; }
+.plaque.off { border-color: #6b6b6b; background: #f2f2f2; }
 #headline { font-size: 1.4rem; }
+#no-block { font-weight: 600; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.8rem; }
+#confirm { background: #111; color: #fff; }
+summary { cursor: pointer; font-weight: 600; }
+#details { font-size: 0.85rem; }
+#details h4 { margin: 0.6rem 0 0.1rem; }
+#details ul { margin: 0; padding-left: 1.4rem; }
 .bar-row { display: flex; align-items: center; gap: 0.6rem; margin: 0.3rem 0; }
 .bar-row > span { width: 4rem; }
 .bar {
